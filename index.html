@@ -243,7 +243,7 @@ body.welcome-mode #btnNewDoc,body.welcome-mode #btnNewManual,body.welcome-mode #
 </head>
 <body>
 <header class="top"><div class="top-in">
-  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12</span></div>
+  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.1</span></div>
   <nav class="tabs"><button data-view="multe" class="on">Multe</button><button data-view="sintesi">Sintesi</button></nav>
   <div class="spacer"></div>
   <div class="arch" id="archStatus"></div>
@@ -257,9 +257,10 @@ body.welcome-mode #btnNewDoc,body.welcome-mode #btnNewManual,body.welcome-mode #
 <input type="file" id="filePick" multiple accept="application/pdf,image/*,.zip,application/zip,.eml,message/rfc822,.p7m" class="hidden">
 <script>
 'use strict';
-const APP_VERSION = 'V12';
+const APP_VERSION = 'V12.1';
 const APP_DATE = '2026-09-30'; // V3
 const CHANGELOG = [
+  ['V12.1', '2026-12-05', 'Nuovo pulsante «Chiedi all\'AI» nella scheda della pratica per domande veloci (con dati, cronologia, multa collegata e, a scelta, i PDF della cartella). Mancata comunicazione dati: l\'AI legge il verbale di riferimento e collega la nuova multa all\'originale (anche se nello zip c\'è la copia del vecchio verbale); nel ricorso il motivo art. 126-bis viene compilato dalla comunicazione già inviata e gli allegati vengono proposti dalla cartella della multa originale; nelle due schede il collegamento è in evidenza. Veicoli a noleggio: nuovo campo «Data acquisizione dati locatario» letto dall\'AI, da cui parte il controllo dei 90 giorni. Caricamento più robusto: un nuovo tentativo automatico sulle chiamate OneDrive cadute per rete, nessun doppione premendo di nuovo Conferma dopo un errore, messaggio che dice cosa è già stato salvato.'],
   ['V12', '2026-11-20', 'Ricevute PEC di accettazione e di avvenuta consegna lette sempre da daticert.xml senza AI, anche se lo zip contiene PDF (copia del ricorso), archiviando solo lo zip originale; se l\'invio è già registrato la consegna viene aggiunta alle note dell\'evento ("consegnata il gg/mm alle hh:mm"). Messaggi PEC senza allegati (es. riscontri dell\'ente): il testo della mail viene letto dall\'AI, abbinato alla multa e archiviato insieme allo zip.'],
   ['V11.2', '2026-11-15', 'Ricevute PEC di accettazione e di avvenuta consegna lette direttamente da daticert.xml (data, ora, destinatario, oggetto e numero di verbale), senza AI: abbinate alla multa e registrate come invio del ricorso; archiviato lo zip originale. Se l\'invio è già registrato, la ricevuta viene solo archiviata.'],
   ['V11.1', '2026-11-15', 'Correzione: per le multe senza responsabile il ricorrente è il primo della lista anche internamente, così il documento d\'identità scelto viene salvato; nel PDF per invio i file doppi (stessa dimensione) non vengono preselezionati.'],
@@ -423,8 +424,12 @@ function analizza(m) {
   // controlli
   const flags = [];
   const ggNot = (m.dataInfrazione && m.dataNotifica) ? diffDays(m.dataInfrazione, m.dataNotifica) : null;
-  if (ggNot !== null && ggNot > 90) {
-    if (m.noleggio) flags.push({lv: 'vicina', t: `Notifica dopo ${ggNot} giorni. Veicolo a noleggio: i 90 giorni decorrono dall'acquisizione dei dati del locatario, verificare la data indicata nel verbale.`, motivo: 'notifica_tardiva'});
+  const ggAcq = (m.noleggio && m.dataAcqDati && m.dataNotifica) ? diffDays(m.dataAcqDati, m.dataNotifica) : null;
+  if (ggNot !== null && ggNot > 90 && ggAcq !== null) {
+    if (ggAcq <= 90) flags.push({lv: 'ok', t: `Notifica dopo ${ggNot} giorni dall'infrazione ma ${ggAcq} dall'acquisizione dei dati del locatario (${fd(m.dataAcqDati)}): nei 90 giorni previsti per i veicoli a noleggio.`});
+    else flags.push({lv: 'scaduta', t: `Notifica dopo ${ggAcq} giorni dall'acquisizione dei dati del locatario (${fd(m.dataAcqDati)}), oltre i 90 dell'art. 201 CdS: possibile vizio di forma.`, motivo: 'notifica_tardiva'});
+  } else if (ggNot !== null && ggNot > 90) {
+    if (m.noleggio) flags.push({lv: 'vicina', t: `Notifica dopo ${ggNot} giorni. Veicolo a noleggio: i 90 giorni decorrono dall'acquisizione dei dati del locatario, verificare la data indicata nel verbale e inserirla nel campo «Data acquisizione dati locatario».`, motivo: 'notifica_tardiva'});
     else flags.push({lv: 'scaduta', t: `Notifica dopo ${ggNot} giorni (oltre i 90 dell'art. 201 CdS): possibile vizio di forma.`, motivo: 'notifica_tardiva'});
   }
   if (/mai/i.test(m.modalitaNotifica || '') ) flags.push({lv: 'scaduta', t: 'Verbale indicato come mai ricevuto: valutare omessa notifica.', motivo: 'omessa_notifica'});
@@ -444,7 +449,7 @@ function analizza(m) {
   (m.anomalie || []).forEach(a => flags.push({lv: 'vicina', t: a, dati: true}));
   const obblighi = chiusa ? [] : sc.filter(s => s.obbligo && s !== prossima);
   const sconto = chiusa || fase === 'da_gestire' && label === 'Ricorso da inviare' ? null : sc.find(s => s.opt === 'sconto' && s.days >= 0);
-  return {fase, label, sc, prossima, chiusa, esito, pagato, flags, ggNot, obblighi, sconto};
+  return {fase, label, sc, prossima, chiusa, esito, pagato, flags, ggNot, ggAcq, obblighi, sconto};
 }
 
 /* ============================== stato + persistenza ============================== */
@@ -551,9 +556,11 @@ async function accessToken() {
   refreshing ||= tokenRequest({grant_type: 'refresh_token', refresh_token: t.refresh}).finally(() => { refreshing = null; });
   return (await refreshing).access;
 }
+/** fetch con un nuovo tentativo dopo 1,5 s se la richiesta cade per un problema di rete ("Failed to fetch"). */
+async function netFetch(url, opt) { try { return await fetch(url, opt); } catch (e) { if (!(e instanceof TypeError)) throw e; await new Promise(r => setTimeout(r, 1500)); return fetch(url, opt); } }
 async function gfetch(url, opt = {}, retry = true) {
   const at = await accessToken();
-  const r = await fetch(url, Object.assign({}, opt, {headers: Object.assign({}, opt.headers, {Authorization: 'Bearer ' + at})}));
+  const r = await netFetch(url, Object.assign({}, opt, {headers: Object.assign({}, opt.headers, {Authorization: 'Bearer ' + at})}));
   if (r.status === 401 && retry) { const t = tok.get(); if (t) { t.exp = 0; tok.set(t); } return gfetch(url, opt, false); }
   if (r.status === 429 && retry) { await new Promise(s => setTimeout(s, (+r.headers.get('Retry-After') || 3) * 1000)); return gfetch(url, opt, false); }
   return r;
@@ -601,11 +608,11 @@ class GraphFS {
     const {uploadUrl} = await s.json(); const CH = 320 * 1024 * 12;
     for (let i = 0; i < blob.size; i += CH) {
       const part = blob.slice(i, Math.min(i + CH, blob.size));
-      const r = await fetch(uploadUrl, {method: 'PUT', headers: {'Content-Range': `bytes ${i}-${i + part.size - 1}/${blob.size}`}, body: part});
+      const r = await netFetch(uploadUrl, {method: 'PUT', headers: {'Content-Range': `bytes ${i}-${i + part.size - 1}/${blob.size}`}, body: part});
       if (!r.ok) throw new Error('Caricamento interrotto (' + r.status + ')');
     }
   }
-  async getBlob(p) { const m = await this.meta(p); if (!m) throw new Error('File non trovato: ' + p); return (await fetch(m['@microsoft.graph.downloadUrl'])).blob(); }
+  async getBlob(p) { const m = await this.meta(p); if (!m) throw new Error('File non trovato: ' + p); return (await netFetch(m['@microsoft.graph.downloadUrl'])).blob(); }
   async remove(p) { const r = await gfetch(this.url(p), {method: 'DELETE'}); if (!r.ok && r.status !== 404) throw await gerr(r); }
   async rename(p, newName) {
     const r = await gfetch(this.url(p), {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: newName})});
@@ -1068,7 +1075,7 @@ const FIELDS = [
   ['tipo', 'Tipo infrazione', 'tipo'], ['dettaglio', 'Dettaglio', 'text'],
   ['importo', 'Importo (ridotto) €', 'number'], ['importo60', 'Importo entro 60 gg €', 'number'],
   ['dataNotifica', 'Data notifica', 'date'], ['modalitaNotifica', 'Modalità notifica', 'text', 'dlModNot'],
-  ['noleggio', 'Veicolo a noleggio', 'check'], ['richiedeDatiConducente', 'Richiede comunicazione dati conducente', 'check']
+  ['dataAcqDati', 'Data acquisizione dati locatario (noleggio)', 'date'], ['noleggio', 'Veicolo a noleggio', 'check'], ['richiedeDatiConducente', 'Richiede comunicazione dati conducente', 'check']
 ];
 function fieldHTML([k, l, t, dl], m, prefix = 'f') {
   const v = m[k] ?? '';
@@ -1114,6 +1121,8 @@ function renderDrawer(m) {
     <div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;min-width:0">
       <h3>${esc(m.luogo || 'Nuova multa')} · ${fd(m.dataInfrazione)}</h3>
       <div class="meta">${esc(m.tipo)}${m.dettaglio ? ' (' + esc(m.dettaglio) + ')' : ''} · ${esc(m.vettura || '—')} · ${esc(m.responsabile || '—')} · verbale <span class="num">${esc(m.nVerbale || '—')}</span></div>
+      ${linked ? `<div class="small" style="margin-top:4px">🔗 ${m.tipo === 'Mancata comunicazione dati' ? 'Mancata comunicazione dati per il verbale' : 'Collegata al verbale'} <a href="#" data-open="${linked.id}"><b>${esc(linked.nVerbale || mLabel(linked))}</b></a> (${esc(mLabel(linked))})</div>` : ''}
+      ${children.map(c => `<div class="small" style="margin-top:4px">⚠︎ Ne deriva ${c.tipo === 'Mancata comunicazione dati' ? 'il verbale per <b>mancata comunicazione dati</b>' : 'la multa'} <a href="#" data-open="${c.id}"><b>${esc(c.nVerbale || mLabel(c))}</b></a>${c.chiusa ? ' (chiusa)' : ''}</div>`).join('')}
       <div style="margin-top:6px" id="dHdrState"></div></div>
       <button class="btn ghost" id="dClose" title="Chiudi (Esc)">✕</button></div>
     <div class="acts">
@@ -1121,6 +1130,7 @@ function renderDrawer(m) {
       <button class="btn small" id="dAddEv">＋ Evento</button>
       <button class="btn small" id="dAddDoc">＋ Documento</button>
       <button class="btn small" id="dClose2">${m.chiusa ? 'Riapri pratica' : 'Chiudi pratica'}</button>
+      <button class="btn small" id="dAsk">💬 Chiedi all'AI</button>
       <span class="spacer"></span>
       <button class="btn small ghost danger" id="dDel">Elimina</button>
     </div>
@@ -1143,6 +1153,7 @@ function renderDrawer(m) {
   $('#dRicorso').onclick = () => openRicorso(m);
   $('#dAddEv').onclick = () => { showEvForm(m); $('#dEvForm').scrollIntoView({behavior: 'smooth', block: 'center'}); };
   $('#dAddDoc').onclick = () => pickFiles(files => addDocsToMulta(m, files));
+  $('#dAsk').onclick = () => openAsk(m);
   $('#dClose2').onclick = () => {
     if (m.chiusa) { m.chiusa = false; delete m.chiusuraNota; }
     else { const n = prompt('Nota di chiusura (es. pagata da Papà, estera non pagata, archiviata):', ''); if (n === null) return; m.chiusa = true; m.chiusuraNota = n || 'Chiusa manualmente'; }
@@ -1302,6 +1313,10 @@ const EXTRACT_TOOL = {
     sintesi: {type: 'string', description: 'Una o due frasi in italiano su cosa è il documento e cosa chiede.'},
     numero_verbale: {type: 'string', description: 'Numero del verbale di accertamento a cui il documento si riferisce, esattamente come scritto.'},
     numeri_collegati: {type: 'array', items: {type: 'string'}, description: 'Altri numeri di verbale/atto citati (es. verbale originario, numero ordinanza, numero cartella, protocollo).'},
+    verbale_riferimento: {type: 'string', description: 'Solo per i verbali di mancata comunicazione dei dati del conducente (art. 126-bis c. 2) o altri atti che rinviano a un verbale precedente: numero del verbale ORIGINARIO di riferimento, esattamente come scritto (es. "12345/26").'},
+    verbale_riferimento_data: {type: 'string', description: 'Data dell\'infrazione del verbale originario di riferimento, YYYY-MM-DD.'},
+    verbale_riferimento_notifica: {type: 'string', description: 'Data di notifica del verbale originario se indicata, YYYY-MM-DD.'},
+    data_acquisizione_dati: {type: 'string', description: 'Per veicoli a noleggio o in locazione: data in cui l\'organo accertatore ha ricevuto/acquisito i dati del locatario o conducente dalla società di noleggio, se indicata nel verbale, YYYY-MM-DD.'},
     numero_atto: {type: 'string', description: 'Numero proprio di questo documento se diverso dal verbale (ordinanza, ingiunzione, cartella).'},
     data_infrazione: {type: 'string', description: 'YYYY-MM-DD'}, ora_infrazione: {type: 'string'},
     luogo_comune: {type: 'string', description: 'Solo il nome del comune (o città estera).'}, indirizzo: {type: 'string'},
@@ -1340,6 +1355,9 @@ const EXTRACT_TOOL = {
 const EXTRACT_PROMPT = `Leggi il documento o i documenti allegati: riguardano una multa stradale (in genere italiana, a volte estera). Estrai i dati chiamando lo strumento registra_documento.
 Se ci sono più documenti sono allegati della stessa comunicazione (es. una notifica SEND o PEC): i campi principali (tipo_documento, numeri, date, importi) vanno riferiti al documento più importante (di solito il verbale o l'atto), mentre in "documenti" classifica ciascun allegato e proponi un nome file chiaro. Un avviso di avvenuta ricezione non è il verbale.
 Per sentenze, ordinanze, ingiunzioni e altri atti successivi, compila numero_verbale, data_infrazione, luogo_comune e targa del verbale ORIGINARIO se citati nel testo.
+ECCEZIONE: un verbale per mancata comunicazione dei dati del conducente (art. 126-bis c. 2) è un verbale nuovo: tipo_documento verbale, tipo_infrazione "Mancata comunicazione dati", numero_verbale, data_infrazione (data dell'accertamento) e importi del NUOVO verbale; il verbale originario va in verbale_riferimento, verbale_riferimento_data e verbale_riferimento_notifica. Se tra gli allegati c'è anche la copia del verbale originario (o il suo avviso di pagamento), il documento principale resta il nuovo verbale: classifica la copia in "documenti" con un nome come "Copia verbale originario 12345-26" e non usarne importi, date o vizi.
+Se non ci sono date di notifica negli allegati ma il testo della mail di accompagnamento dice quando la notifica è arrivata (es. "arrivata sabato 28 novembre via PEC"), usa quella data per data_notifica.
+Per i veicoli a noleggio o in locazione, se il verbale indica la data in cui sono stati acquisiti i dati del locatario (comunicazione del noleggiatore), compila data_acquisizione_dati; in quel caso i 90 giorni per la notifica decorrono da quella data: non segnalare la notifica tardiva come vizio se la notifica è entro 90 giorni da essa.
 Valuta inoltre con spirito critico i possibili vizi del verbale (campo possibili_vizi), indicando onestamente la solidità; non inventare fatti.
 Se il documento è la prova dell'invio di un ricorso (ricevuta PEC di accettazione o di avvenuta consegna, ricevuta di raccomandata, cartolina di ritorno), usa tipo ricevuta_invio_pec o ricevuta_raccomandata e compila invio_data, invio_modalita, invio_destinatario e invio_codice; se nel messaggio o negli allegati compare il numero del verbale contestato, mettilo in numero_verbale.
 Se è un messaggio dell'ente (PEC o lettera) senza un atto allegato, ad es. un riscontro, una richiesta di integrazione o un avviso di archiviazione, usa tipo comunicazione_ente (o accoglimento se dichiara l'archiviazione) e nella sintesi indica chiaramente cosa viene chiesto e entro quando.
@@ -1389,6 +1407,12 @@ function bozzaPendente(m) {
   const ev = evSorted(m); let b = null;
   for (const e of ev) { if (e.tipo === 'nota' && /^Bozza di ricorso generata/.test(e.note || '')) b = e; else if (b && (e.tipo === 'ricorso_prefetto' || e.tipo === 'ricorso_gdp')) b = null; }
   return b;
+}
+/** Multa registrata con quel numero di verbale (confronto sui gruppi di cifre), a parità preferisce la data indicata. */
+function findByVerbale(num, data) {
+  const tk = verbTokens(num); if (!tk.length) return null;
+  const hits = state.db.multe.filter(m => verbTokens(m.nVerbale).some(t => tk.includes(t)));
+  return hits.find(m => data && m.dataInfrazione === data) || hits[0] || null;
 }
 function matchCandidates(x) {
   const nums = [x.numero_verbale, ...(x.numeri_collegati || [])].filter(Boolean);
@@ -1586,7 +1610,7 @@ async function startExtraction(files, ctx) {
   for (const file of files) {
     let group = [file], extra = {};
     if (/\.(eml|p7m)$/i.test(file.name)) {
-      try { const JSZip = await loadJSZip(); const z = new JSZip(); z.file(file.name, await file.arrayBuffer()); const r = await unzipFiles(await z.generateAsync({type: 'blob'})); group = r.files; extra = {zipName: file.name, skipped: r.skipped, pecDate: r.pecDate}; }
+      try { const JSZip = await loadJSZip(); const z = new JSZip(); z.file(file.name, await file.arrayBuffer()); const r = await unzipFiles(await z.generateAsync({type: 'blob'})); group = r.files; extra = {zipName: file.name, skipped: r.skipped, pecDate: r.pecDate, mailBody: (r.mailText || '').slice(0, 6000)}; }
       catch (e) { alert('Impossibile aprire ' + file.name + ': ' + e.message); continue; }
       if (!group.length) { alert('In ' + file.name + ' non ci sono PDF o immagini leggibili.'); continue; }
     } else if (isZip(file)) {
@@ -1622,6 +1646,7 @@ function extractOne(files, ctx) {
     if (hasKey) {
       try {
         const content = [];
+        if (ctx.mailBody && !ctx.mailText) content.push({type: 'text', text: 'Testo della mail con cui sono arrivati gli allegati (solo contesto: può indicare il giorno di arrivo della notifica):\n\n' + ctx.mailBody});
         if (ctx.mailText) content.push({type: 'text', text: 'Messaggio PEC ricevuto (senza allegati), testo integrale:\n\n' + ctx.mailText});
         else for (let i = 0; i < files.length; i++) { if (files.length > 1) content.push({type: 'text', text: `Documento ${i + 1}: ${files[i].name}`}); content.push(await fileBlock(files[i])); }
         content.push({type: 'text', text: EXTRACT_PROMPT});
@@ -1651,7 +1676,10 @@ function showReview(files, x, err, ctx, resolve) {
     noleggio: !!vObj?.noleggio, richiedeDatiConducente: !!x.richiede_dati_conducente || TIPI_PUNTI.includes(x.tipo_infrazione),
     cartella: '', collegataA: '', pendenze: [], chiusa: false, note: '', eventi: [], origine: 'Caricato da ' + (ctx.zipName || file.name)
   };
-  if (x.tipo_infrazione === 'Mancata comunicazione dati' && cands.length) draft.collegataA = cands[0].m.id;
+  const refM = x.verbale_riferimento ? findByVerbale(x.verbale_riferimento, x.verbale_riferimento_data) : null;
+  if (x.data_acquisizione_dati) draft.dataAcqDati = x.data_acquisizione_dati;
+  if (refM) { draft.collegataA = refM.id; if (!draft.vettura) draft.vettura = refM.vettura; if (!draft.targa) draft.targa = refM.targa; if (!draft.responsabile) draft.responsabile = refM.responsabile; draft.richiedeDatiConducente = false; }
+  else if (x.tipo_infrazione === 'Mancata comunicazione dati' && cands.length) draft.collegataA = cands[0].m.id;
   const evTipo = isInvioDoc(x) && /giudice/i.test(x.invio_destinatario || '') ? 'ricorso_gdp' : (DOC2EV[x.tipo_documento] || 'nota');
   const dTxt = x.invio_destinatario || '';
   const invioDest = /prefett|\.pref|pec\.interno\.it/i.test(dTxt) ? 'prefetto' : /polizia|comando|comune|organo|municipal|\bpm\b|plocale|vigili/i.test(dTxt) ? 'organo' : 'prefetto';
@@ -1677,6 +1705,7 @@ function showReview(files, x, err, ctx, resolve) {
     </div></div></div>` : ''}
     ${x.noleggio && !vObj ? `<div class="banner warn small">L'AI indica che il veicolo potrebbe essere a noleggio o in locazione: se è un noleggio spunta «Veicolo a noleggio» (cambia il calcolo dei 90 giorni per la notifica).</div>` : ''}
     ${ctx.ricevutaPec ? `<div class="banner info small">📨 Ricevuta PEC letta da <code>daticert.xml</code> (senza AI): verrà archiviato lo zip originale, che contiene la ricevuta firmata dal gestore.</div>` : ''}
+    ${draft.collegataA && (x.tipo_infrazione === 'Mancata comunicazione dati' || refM) ? (() => { const o = getM(draft.collegataA); const dc = o && evSorted(o).filter(e => e.tipo === 'dati_conducente').pop(); return `<div class="banner info small" style="display:block">🔗 <b>Nuovo verbale collegato a una multa già registrata</b>: ${esc(mLabel(o))} · verbale ${esc(o.nVerbale || '—')}. Viene creata una multa nuova (ha numero, importo e scadenze propri) con «Collegata a» già impostato.${dc ? `<div style="margin-top:4px">Sulla multa originale risulta già <b>comunicato il ${fd(dc.data)}</b> il dato del conducente: dalla scheda nuova potrai generare il ricorso con il motivo art. 126-bis già compilato.</div>` : ''}${x.verbale_riferimento_notifica && o.dataNotifica && x.verbale_riferimento_notifica !== o.dataNotifica ? `<div style="margin-top:4px">⚠︎ Il nuovo verbale indica come notifica dell'originale il <b>${fd(x.verbale_riferimento_notifica)}</b>, nella scheda c'è il ${fd(o.dataNotifica)}: verifica.</div>` : ''}</div>`; })() : x.verbale_riferimento ? `<div class="banner warn small">Il verbale rinvia al verbale ${esc(x.verbale_riferimento)}, ma non l'ho trovato tra le multe registrate: scegli tu la multa in «Collegata a».</div>` : ''}
     ${ctx.mailText ? `<div class="banner info small">📨 Messaggio PEC senza allegati: l'AI ha letto il testo della mail. Verranno archiviati lo zip originale e il testo in un file .txt.</div>` : ''}
     ${ctx.pecDate && !ctx.ricevutaPec && !ctx.mailText ? `<div class="banner info small">📨 Data della PEC (da daticert.xml): <b>${fd(ctx.pecDate)}</b> — usata come data di notifica.</div>` : ''}
     <div class="small muted" style="margin-bottom:10px">${ctx.zipName ? `Zip: <b>${esc(ctx.zipName)}</b> · ${files.length} allegati${ctx.skipped?.length ? ` (scartati ${ctx.skipped.length} file non utili)` : ''}` : `File: <b>${esc(file.name)}</b>`} — controlla i dati proposti prima di confermare.</div>
@@ -1735,9 +1764,17 @@ function showReview(files, x, err, ctx, resolve) {
   $$('input[name=rvMode]').forEach(r => r.addEventListener('change', updPayCheck));
   updPayCheck();
   $$('[data-pv]').forEach(b => b.onclick = () => { const u = URL.createObjectURL(files[+b.dataset.pv]); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); });
+  const savedCache = {}; // file già caricati in un tentativo precedente: non si ricaricano
   const saveAll = async m => {
     const names = [];
-    for (const el of $$('[data-sv]')) if (el.checked) { const i = +el.dataset.sv; names.push({i, n: await saveFileToMulta(m, files[i], $(`[data-nm="${i}"]`).value.trim() || files[i].name)}); }
+    for (const el of $$('[data-sv]')) if (el.checked) {
+      const i = +el.dataset.sv, nm = $(`[data-nm="${i}"]`).value.trim() || files[i].name;
+      if (!savedCache[i]) {
+        try { savedCache[i] = await saveFileToMulta(m, files[i], nm); }
+        catch (e) { const done = Object.values(savedCache); const er = new Error(`Caricamento di «${nm}» su OneDrive non riuscito (${e.message}).\n\n${done.length ? 'Già salvati nella cartella: ' + done.join(', ') + '.' : 'Nessun file è stato salvato.'}\nControlla la connessione e premi di nuovo Conferma: i file già caricati non vengono ripetuti e la multa non viene duplicata.`); er.upload = true; throw er; }
+      }
+      names.push({i, n: savedCache[i]});
+    }
     return names;
   };
   const mainIdx = ctx.mailText ? 0 : Math.max(0, docInfo.findIndex(d => d.tipo === x.tipo_documento));
@@ -1750,7 +1787,7 @@ function showReview(files, x, err, ctx, resolve) {
       if (md === 'new') {
         $$('#rvNew [data-f]').forEach(el => { const [k, v] = readField(el); draft[k] = v; });
         if (!draft.dataInfrazione && !draft.nVerbale) { alert('Inserisci almeno la data dell\'infrazione o il numero del verbale.'); btn.disabled = false; return; }
-        m = draft; state.db.multe.push(m);
+        m = draft; if (!state.db.multe.includes(m)) state.db.multe.push(m);
         if (x.targa) { const v = state.db.settings.veicoli.find(v => v.nome === m.vettura); if (v && !v.targa) v.targa = x.targa; }
         if (!state.db.settings.veicoli.find(v => v.nome === m.vettura) && m.vettura) state.db.settings.veicoli.push({nome: m.vettura, targa: m.targa || '', noleggio: !!m.noleggio});
         let mainName = '';
@@ -1764,7 +1801,7 @@ function showReview(files, x, err, ctx, resolve) {
         m = getM($('#rvTarget').value);
         if (!m) { alert('Nessuna multa selezionata: scegline una o usa "Crea una nuova multa".'); btn.disabled = false; return; }
         if ($('#rvFill')?.checked) {
-          const fill = {ente: x.ente, articolo: x.articolo_cds, targa: x.targa, dettaglio: x.dettaglio_infrazione, nVerbale: x.numero_verbale, dataInfrazione: x.data_infrazione, luogo: x.luogo_comune};
+          const fill = {dataAcqDati: x.data_acquisizione_dati, ente: x.ente, articolo: x.articolo_cds, targa: x.targa, dettaglio: x.dettaglio_infrazione, nVerbale: x.numero_verbale, dataInfrazione: x.data_infrazione, luogo: x.luogo_comune};
           if (x.tipo_documento === 'verbale') Object.assign(fill, {importo: x.importo_ridotto_5gg ?? x.importo_60gg, importo60: x.importo_60gg});
           for (const [k, v] of Object.entries(fill)) if ((m[k] === '' || m[k] === null || m[k] === undefined) && v !== undefined && v !== null && v !== '') m[k] = v;
           if ((!m.tipo || m.tipo === 'Non specificato') && x.tipo_infrazione) m.tipo = x.tipo_infrazione;
@@ -1813,7 +1850,12 @@ function showReview(files, x, err, ctx, resolve) {
       save(m); resolve('ok'); closeModal();
       toast(md === 'new' ? 'Multa creata' : 'Multa aggiornata');
       if (ctx.multa) { renderDrawer(ctx.multa); refreshBehind(); } else { render(); openDetail(m.id); }
-    } catch (e) { btn.disabled = false; alert('Errore: ' + e.message); }
+    } catch (e) {
+      btn.disabled = false;
+      // multa nuova senza nessun file salvato: si toglie, così Salta non lascia una multa a metà
+      if ($('input[name=rvMode]:checked')?.value === 'new' && !Object.keys(savedCache).length) state.db.multe = state.db.multe.filter(z => z !== draft);
+      alert(e.upload ? e.message : 'Errore: ' + e.message);
+    }
   };
 }
 function openManualNew() {
@@ -1829,6 +1871,78 @@ function openManualNew() {
     autoFromVehicle(m);
     state.db.multe.push(m); save(m); closeModal(); render(); openDetail(m.id);
   };
+}
+
+
+/* ============================== chiedi all'AI ============================== */
+/** Riassunto testuale della pratica (e della multa collegata) da dare all'AI come contesto. */
+function praticaTesto(m, files) {
+  const a = A(m);
+  const evTxt = x => evSorted(x).map(e => `- ${fd(e.data)} · ${EV[e.tipo]?.l || e.tipo}${e.importo != null ? ' · € ' + e.importo : ''}${e.modalita ? ' · ' + e.modalita : ''}${e.note ? ' · ' + e.note : ''}${e.doc ? ' · file: ' + [e.doc, ...(e.docs || [])].join(', ') : ''}`).join('\n') || '- (nessun evento)';
+  const base = x => `Luogo: ${x.luogo || '—'} · data infrazione: ${fd(x.dataInfrazione)} · tipo: ${x.tipo}${x.dettaglio ? ' (' + x.dettaglio + ')' : ''} · articolo: ${x.articolo || '—'}
+Verbale n.: ${x.nVerbale || '—'} · ente: ${x.ente || '—'} · veicolo: ${x.vettura || '—'} ${x.targa || ''}${x.noleggio ? ' (noleggio)' : ''} · responsabile: ${x.responsabile || '—'}
+Importo ridotto: ${x.importo ?? '—'} € · entro 60 gg: ${x.importo60 ?? '—'} € · notifica: ${fd(x.dataNotifica)} ${x.modalitaNotifica || ''}${x.dataAcqDati ? ' · dati locatario acquisiti il ' + fd(x.dataAcqDati) : ''}
+Stato: ${A(x).label}${x.chiusa ? ' (pratica chiusa: ' + (x.chiusuraNota || '') + ')' : ''}${(x.pendenze || []).length ? ' · pendenze: ' + x.pendenze.join(', ') : ''}
+Note: ${x.note || '—'}
+Cronologia:
+${evTxt(x)}`;
+  const o = m.collegataA ? getM(m.collegataA) : null;
+  const kids = state.db.multe.filter(x => x.collegataA === m.id);
+  return `Oggi è il ${fd(todayISO())}.
+PRATICA
+${base(m)}
+Scadenze calcolate: ${a.sc.map(x => `${x.label} ${fd(x.date)}`).join('; ') || '—'}
+Controlli: ${a.flags.map(f => f.t).join(' | ') || 'nessuno'}
+Possibili vizi trovati dall'AI: ${(m.viziAI || []).map(v => v.titolo + ' (solidità ' + v.solidita + ')').join('; ') || 'nessuno'}
+File nella cartella: ${files.length ? files.map(f => f.name).join(', ') : '—'}
+${o ? `\nMULTA COLLEGATA (verbale di riferimento)\n${base(o)}\n` : ''}${kids.map(k => `\nMULTA CHE NE DERIVA\n${base(k)}\n`).join('')}`;
+}
+function openAsk(m) {
+  state.ask = state.ask || {};
+  const H = state.ask[m.id] = state.ask[m.id] || {msgs: [], withDocs: false};
+  const fmt = t => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  const draw = (busy) => {
+    $('#askLog').innerHTML = H.msgs.length ? H.msgs.map(x => `<div style="margin:0 0 12px;${x.role === 'user' ? 'text-align:right' : ''}"><div style="display:inline-block;max-width:90%;text-align:left;padding:8px 12px;border-radius:10px;background:${x.role === 'user' ? 'var(--accent-soft, var(--surface-2))' : 'var(--surface-2)'}">${fmt(x.text)}</div></div>`).join('') + (busy ? '<div class="small muted"><span class="spinner"></span> L\'AI sta rispondendo…</div>' : '')
+      : `<div class="small muted">Fai una domanda su questa pratica: l'AI conosce i dati della scheda, la cronologia, le scadenze, i controlli e la multa collegata. Esempi: «Conviene pagare o fare ricorso?», «Entro quando devo rispondere?», «Cosa scrivo al Comune?».</div>`;
+    $('#askLog').scrollTop = 1e6;
+  };
+  modal('💬 Chiedi all\'AI · ' + esc(mLabel(m)), `<div id="askLog" style="max-height:55vh;min-height:160px;overflow:auto;padding:4px 2px"></div>
+    <div class="fld chk" style="padding:6px 0"><input type="checkbox" id="askDocs" ${H.withDocs ? 'checked' : ''}><label for="askDocs">Fai leggere all'AI anche i PDF della cartella (più lento e costoso)</label></div>
+    <textarea id="askIn" rows="3" class="inp" style="width:100%" placeholder="Scrivi la domanda… (Invio per inviare, Maiusc+Invio per andare a capo)"></textarea>`,
+    `<button class="btn ghost" id="askClear" style="margin-right:auto">Nuova conversazione</button><button class="btn" id="askClose">Chiudi</button><button class="btn primary" id="askGo">Invia</button>`);
+  draw();
+  $('#askClose').onclick = closeModal;
+  $('#askClear').onclick = () => { H.msgs = []; H.ctx = null; draw(); };
+  $('#askDocs').onchange = e => { H.withDocs = e.target.checked; H.ctx = null; };
+  const go = async () => {
+    const q = $('#askIn').value.trim(); if (!q) return;
+    if (!dev.apiKey) { alert('Nessuna chiave API impostata: aggiungila in Impostazioni.'); return; }
+    $('#askIn').value = ''; $('#askGo').disabled = true;
+    H.msgs.push({role: 'user', text: q}); draw(true);
+    try {
+      if (!H.ctx) {
+        const o = m.collegataA ? getM(m.collegataA) : null;
+        let files = []; try { files = (m.cartella && fs ? await listFiles(m) : []); } catch (e) {}
+        const content = [{type: 'text', text: praticaTesto(m, files)}];
+        if (H.withDocs && fs) {
+          let ofiles = []; try { ofiles = o?.cartella ? await listFiles(o) : []; } catch (e) {}
+          const pdfs = [...files, ...ofiles].filter(f => /\.pdf$/i.test(f.name) && !/ricorso/i.test(f.name)).slice(0, 6);
+          let tot = 0;
+          for (const f of pdfs) { if ((f.size || 0) + tot > 15e6) continue; tot += f.size || 0; try { const fl = await fileOf(f); content.push({type: 'text', text: 'Documento: ' + f.path}); content.push(await fileBlock(fl)); } catch (e) {} }
+        }
+        H.ctx = content;
+      }
+      const msgs = H.msgs.map((x, i) => ({role: x.role, content: i === 0 ? [...H.ctx, {type: 'text', text: 'Domanda: ' + x.text}] : x.text}));
+      const j = await apiPost({model: modelName(), max_tokens: 3000,
+        system: 'Sei un assistente che aiuta a gestire multe stradali italiane (Codice della Strada). Rispondi in italiano, in modo breve e pratico, basandoti sui dati della pratica forniti. Calcola le date con attenzione. Se un dato manca dillo, non inventare. Non sei un avvocato: per questioni dubbie indica il rischio.',
+        messages: msgs});
+      H.msgs.push({role: 'assistant', text: (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n').trim() || '(nessuna risposta)'});
+    } catch (e) { H.msgs.push({role: 'assistant', text: '⚠︎ ' + e.message}); }
+    if ($('#askLog')) { draw(); $('#askGo').disabled = false; $('#askIn').focus(); }
+  };
+  $('#askGo').onclick = go;
+  $('#askIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
+  setTimeout(() => $('#askIn')?.focus(), 50);
 }
 
 /* ============================== ricorso ============================== */
@@ -1854,7 +1968,15 @@ const MOTIVI = {
   vizi_verbale: {t: 'Violazione dell\'art. 383 del Regolamento di esecuzione del C.d.S. – Vizi formali del verbale',
     x: () => `Il verbale risulta carente o errato in elementi essenziali, e in particolare: [specificare, ad es. errata indicazione della targa, del luogo, dell'ora, della norma violata o dell'autorità cui ricorrere]. Tali carenze impediscono l'esatta individuazione del fatto contestato e ledono il diritto di difesa del ricorrente.`},
   dati_conducente: {t: 'Insussistenza della violazione dell\'art. 126-bis, comma 2, C.d.S.',
-    x: () => `Il ricorrente ha tempestivamente comunicato i dati del conducente in data [indicare data e modalità di invio], come risulta dalla documentazione allegata. In ogni caso sussisteva un giustificato e documentato motivo per l'eventuale omessa comunicazione.`},
+    x: m => {
+      const o = m.collegataA ? getM(m.collegataA) : null;
+      const ev = o ? evSorted(o) : [];
+      const dc = ev.filter(e => e.tipo === 'dati_conducente').pop();
+      if (!dc) return `Il ricorrente ha tempestivamente comunicato i dati del conducente in data [indicare data e modalità di invio], come risulta dalla documentazione allegata. In ogni caso sussisteva un giustificato e documentato motivo per l'eventuale omessa comunicazione.`;
+      const ggc = o.dataNotifica && dc.data ? diffDays(o.dataNotifica, dc.data) : null;
+      const risc = ev.filter(e => e.data && e.data > dc.data && /riscontr|integra|comunicazione dell'ente/i.test(e.note || '')).pop();
+      return `Il verbale impugnato contesta l'omessa comunicazione dei dati del conducente relativa al verbale n. ${o.nVerbale || '…'} del ${fd(o.dataInfrazione)}, notificato il ${fd(o.dataNotifica)}. La violazione è insussistente: il ricorrente ha comunicato i dati del conducente in data ${fd(dc.data)}${dc.modalita ? ' a mezzo ' + dc.modalita : ' a mezzo PEC'}${ggc != null ? ', ossia ' + ggc + ' giorni dopo la notifica e quindi entro il termine di 60 giorni' : ', entro il termine di 60 giorni'}, utilizzando il modulo predisposto dall'ente e indicando le generalità e la residenza dell'effettivo conducente, come risulta dalla documentazione allegata (modulo e ricevute PEC di accettazione e di consegna). Il modulo, per l'ipotesi in cui l'obbligato in solido indichi un diverso conducente, non richiede l'allegazione della patente, che può essere sottoscritta solo dal suo titolare; il ricorrente ha inoltre dichiarato nel modulo che il conducente non gli aveva fornito i dati della patente.${risc ? ` Con la successiva comunicazione del ${fd(risc.data)} l'ente ha chiesto un'integrazione, a cui il ricorrente ha dato riscontro precisando le ragioni sopra esposte.` : ''} L'obbligo di comunicazione è stato pertanto adempiuto e, in ogni caso, la mancata indicazione degli estremi della patente è dovuta a un giustificato e documentato motivo ai sensi dell'art. 126-bis, comma 2, C.d.S., non imputabile al ricorrente.`;
+    }},
   omessa_notifica: {t: 'Omessa notificazione del verbale presupposto',
     x: m => `Il ricorrente non ha mai ricevuto la notificazione del verbale di accertamento n. ${m.nVerbale || '…'}, da cui trae origine l'atto impugnato. L'omessa notificazione del verbale nel termine di cui all'art. 201 C.d.S. determina l'estinzione dell'obbligazione di pagamento (art. 201, comma 5, C.d.S.) e, di conseguenza, l'illegittimità di tutti gli atti successivi.`},
   prescrizione: {t: 'Prescrizione del diritto a riscuotere la somma (art. 209 C.d.S. e art. 28 L. n. 689/1981)',
@@ -1906,6 +2028,7 @@ function openRicorso(m) {
     allegati: ['Copia del verbale impugnato', 'Copia della relata di notifica', 'Copia del documento d\'identità del ricorrente'],
     ordNum: '', ordAtto: '',
     pdf: {src: 'testo', files: null, sel: [], id: true},
+    extraAllegati: (() => { const o = m.tipo === 'Mancata comunicazione dati' && m.collegataA ? getM(m.collegataA) : null; const dc = o && evSorted(o).filter(e => e.tipo === 'dati_conducente').pop(); return dc ? [`Ricevute PEC di accettazione e di avvenuta consegna della comunicazione dati conducente del ${fd(dc.data)}`] : []; })(),
     allegatiAuto: true
   };
   const ordEv = evSorted(m).filter(e => e.tipo === 'ordinanza').pop();
@@ -1985,7 +2108,8 @@ function openRicorso(m) {
     $('#rCancel').onclick = closeModal;
     $('#rAi').onclick = () => aiMotivi(m, R, reRender);
     bindPdfSec(m, R, reRender);
-    if (!R.pdf.files && fs && m.cartella) listFiles(m).then(fl => { R.pdf.files = fl.filter(f => /\.(pdf|jpe?g|png)$/i.test(f.name)); { const sizes = new Set(); R.pdf.sel = R.pdf.files.filter(f => /verbal|relata|notific|ricezione|avviso/i.test(f.name) && !/ricorso/i.test(f.name)).filter(f => { if (f.size && sizes.has(f.size)) return false; sizes.add(f.size); return true; }).map(f => f.path); } syncAllegati(R); if ($('#rPdfSec')) reRender(); }).catch(() => {});
+    const lk = m.collegataA ? getM(m.collegataA) : null;
+    if (!R.pdf.files && fs && (m.cartella || lk?.cartella)) Promise.all([m.cartella ? listFiles(m) : [], lk?.cartella && lk.cartella !== m.cartella ? listFiles(lk).then(fl => fl.map(f => ({...f, linked: true}))) : []]).then(([a, b]) => [...a, ...b]).then(fl => { R.pdf.files = fl.filter(f => /\.(pdf|jpe?g|png)$/i.test(f.name)); if (m.tipo === 'Mancata comunicazione dati' && lk) { const extra = R.pdf.files.filter(f => f.linked && /conducente|modulo/i.test(f.name)).map(f => f.path); R.pdf.selExtra = extra; } { const sizes = new Set(); const refTk = lk ? verbTokens(lk.nVerbale) : []; R.pdf.sel = R.pdf.files.filter(f => !f.linked && /verbal|relata|notific|ricezione|avviso/i.test(f.name) && !/ricorso|copia|pagament|pagopa/i.test(f.name) && !refTk.some(t => f.name.includes(t))).filter(f => { if (f.size && sizes.has(f.size)) return false; sizes.add(f.size); return true; }).map(f => f.path); R.pdf.sel.push(...(R.pdf.selExtra || []).filter(x => !R.pdf.sel.includes(x))); } syncAllegati(R); if ($('#rPdfSec')) reRender(); }).catch(() => {});
     else if (!R.pdf.files) R.pdf.files = [];
     if (!R.pdf.docFiles && fs) (async () => { try { const dirs = (await fsList('')).filter(x => x.isFolder && /^_?documenti$/i.test(x.name)); const out = []; for (const d of dirs) for (const f of await fsList(d.name)) if (!f.isFolder && /\.(pdf|jpe?g|png)$/i.test(f.name)) out.push(d.name + '/' + f.name); R.pdf.docFiles = out; } catch (e) { R.pdf.docFiles = []; } syncAllegati(R); if ($('#rPdfSec') && R.pdf.files) reRender(); })();
     const commonCommit = () => {
@@ -2055,7 +2179,7 @@ function pdfSecHTML(m, R) {
   const ord = [...P.sel.map(p => P.files.find(f => f.path === p)).filter(Boolean), ...P.files.filter(f => !P.sel.includes(f.path))];
   return `<div class="fld"><label>Ricorso</label><select id="rPdfSrc"><option value="testo" ${P.src === 'testo' ? 'selected' : ''}>Genera dal testo di questa finestra</option>${pdfs.map(f => `<option value="${esc(f.path)}" ${P.src === f.path ? 'selected' : ''}>Usa il PDF «${esc(f.name)}» (es. esportato dal Word modificato)</option>`).join('')}</select></div>
     <div class="small" style="margin:10px 0 4px"><b>Allegati</b> <span class="muted">— spunta e ordina</span></div>
-    ${ord.length ? ord.map(f => { const on = P.sel.includes(f.path); const i = P.sel.indexOf(f.path); return `<div class="file"><input type="checkbox" data-pf="${esc(f.path)}" ${on ? 'checked' : ''}><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.name)}">${on ? `<b class="num">${i + 1}.</b> ` : ''}${esc(f.name)}</span>${on ? `<button class="btn small ghost" data-pu="${esc(f.path)}" ${i === 0 ? 'disabled' : ''}>↑</button><button class="btn small ghost" data-pd="${esc(f.path)}" ${i === P.sel.length - 1 ? 'disabled' : ''}>↓</button>` : ''}</div>`; }).join('') : '<div class="small muted">Nessun PDF o immagine nella cartella della multa.</div>'}
+    ${ord.length ? ord.map(f => { const on = P.sel.includes(f.path); const i = P.sel.indexOf(f.path); return `<div class="file"><input type="checkbox" data-pf="${esc(f.path)}" ${on ? 'checked' : ''}><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(f.name)}">${on ? `<b class="num">${i + 1}.</b> ` : ''}${esc(f.name)}${f.linked ? ' <span class="tag">multa collegata</span>' : ''}</span>${on ? `<button class="btn small ghost" data-pu="${esc(f.path)}" ${i === 0 ? 'disabled' : ''}>↑</button><button class="btn small ghost" data-pd="${esc(f.path)}" ${i === P.sel.length - 1 ? 'disabled' : ''}>↓</button>` : ''}</div>`; }).join('') : '<div class="small muted">Nessun PDF o immagine nella cartella della multa.</div>'}
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:8px"><label class="fld chk" style="padding:0"><input type="checkbox" id="rPdfId" ${P.id && resp.docId ? 'checked' : ''} ${resp.docId ? '' : 'disabled'}> <span>Aggiungi in fondo il documento d'identità:</span></label>
       <select class="inp" id="rPdfIdSel" style="flex:1;min-width:200px"><option value="">— scegli dalla cartella documenti —</option>${[...new Set([...(P.docFiles || []), resp.docId].filter(Boolean))].map(p => `<option value="${esc(p)}" ${p === resp.docId ? 'selected' : ''}>${esc(p.split('/').pop())}</option>`).join('')}</select></div>
     ${P.docFiles && !P.docFiles.length && !resp.docId ? '<div class="small muted">Nessun file nella cartella <code>documenti</code> dell\'archivio multe.</div>' : ''}
@@ -2069,6 +2193,7 @@ function descAllegato(name) {
   if (/ordinanz/.test(n)) return 'Copia dell\'ordinanza-ingiunzione';
   if (/cartell|ingiunz/.test(n)) return 'Copia dell\'atto impugnato';
   if (/contribut/.test(n)) return 'Ricevuta del versamento del contributo unificato';
+  if (/avviso.*pagament|pagopa/.test(n)) return 'Copia dell\'avviso di pagamento';
   if (/ricevut|pagament|quietanz/.test(n)) return 'Copia della ricevuta di pagamento';
   if (/conducente|modulo/.test(n)) return 'Copia della comunicazione dei dati del conducente';
   if (/\.(jpe?g|png)$/.test(n) || /foto/.test(n)) return 'Documentazione fotografica';
@@ -2079,6 +2204,7 @@ function syncAllegati(R) {
   if (!R.allegatiAuto || !R.pdf.files) return;
   const resp = state.db.settings.responsabili.find(r => r.nome === R.ricNome) || {};
   const list = R.pdf.sel.map(p => descAllegato(p.split('/').pop()));
+  list.push(...(R.extraAllegati || []));
   if (R.pdf.id && resp.docId) list.push('Copia del documento d\'identità del ricorrente');
   if (R.sede !== 'prefetto' && !list.some(x => /contributo/i.test(x))) list.push('Ricevuta del versamento del contributo unificato');
   R.allegati = [...new Set(list)];
