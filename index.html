@@ -222,12 +222,15 @@ table.piv tr.tot td{font-weight:700;border-top:2px solid var(--border-strong)}
 @media (max-width:700px){ header.top{position:static} }
 body.welcome-mode #btnNewDoc,body.welcome-mode #btnNewManual,body.welcome-mode #btnSettings,body.welcome-mode #btnCam,body.welcome-mode nav.tabs,body.welcome-mode #archStatus{display:none!important}
 .only-mobile{display:none}
+.ainote{width:230px;padding:7px 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13px}
+body.welcome-mode #aiNote{display:none!important}
 @media (max-width:700px){
   .only-mobile{display:inline-flex}
   .top-in{gap:8px;padding-top:8px;padding-bottom:8px}
   #btnNewManual{display:none}
   #btnSettings{padding:7px 9px} #btnSettings::after{content:''}
   .arch{order:10;width:100%;font-size:12px}
+  .ainote{order:11;width:100%}
   .brand{font-size:15px}
   .todo-list{grid-template-columns:1fr;padding:10px}
   .filters select{flex:1 1 45%}
@@ -243,10 +246,11 @@ body.welcome-mode #btnNewDoc,body.welcome-mode #btnNewManual,body.welcome-mode #
 </head>
 <body>
 <header class="top"><div class="top-in">
-  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.1</span></div>
+  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.3</span></div>
   <nav class="tabs"><button data-view="multe" class="on">Multe</button><button data-view="sintesi">Sintesi</button></nav>
   <div class="spacer"></div>
   <div class="arch" id="archStatus"></div>
+  <input id="aiNote" class="ainote" type="text" placeholder="Nota per l'AI (facoltativa)" title="Se scrivi qualcosa qui, viene inviato all'AI insieme al prossimo documento caricato (es. «ricevuta raccomandata del ricorso per la multa di Roma del 03/07»)">
   <button class="btn primary" id="btnNewDoc">＋ Carica documento</button>
   <button class="btn only-mobile" id="btnCam" title="Scatta una foto del verbale">📷 Foto</button>
   <button class="btn" id="btnNewManual">Nuova multa</button>
@@ -257,9 +261,11 @@ body.welcome-mode #btnNewDoc,body.welcome-mode #btnNewManual,body.welcome-mode #
 <input type="file" id="filePick" multiple accept="application/pdf,image/*,.zip,application/zip,.eml,message/rfc822,.p7m" class="hidden">
 <script>
 'use strict';
-const APP_VERSION = 'V12.1';
+const APP_VERSION = 'V12.3';
 const APP_DATE = '2026-09-30'; // V3
 const CHANGELOG = [
+  ['V12.3', '2026-12-13', 'Nota per l\'AI: campo facoltativo accanto a «Carica documento», nella scheda della multa e nella finestra delle foto. La nota viene inviata all\'AI insieme al documento per aiutarla a riconoscerlo e collegarlo, compare nella scheda di controllo e viene salvata nelle note («Nota al caricamento: …»).'],
+  ['V12.2', '2026-12-12', 'Documenti di più pagine da foto: il pulsante 📷 Foto permette di scattare più pagine (fronte/retro), riordinarle o scartarle, e le invia all\'AI come un unico documento; scegliendo più foto insieme la dashboard chiede se sono pagine dello stesso documento. Le foto vengono archiviate unite in un solo PDF.'],
   ['V12.1', '2026-12-05', 'Nuovo pulsante «Chiedi all\'AI» nella scheda della pratica per domande veloci (con dati, cronologia, multa collegata e, a scelta, i PDF della cartella). Mancata comunicazione dati: l\'AI legge il verbale di riferimento e collega la nuova multa all\'originale (anche se nello zip c\'è la copia del vecchio verbale); nel ricorso il motivo art. 126-bis viene compilato dalla comunicazione già inviata e gli allegati vengono proposti dalla cartella della multa originale; nelle due schede il collegamento è in evidenza. Veicoli a noleggio: nuovo campo «Data acquisizione dati locatario» letto dall\'AI, da cui parte il controllo dei 90 giorni. Caricamento più robusto: un nuovo tentativo automatico sulle chiamate OneDrive cadute per rete, nessun doppione premendo di nuovo Conferma dopo un errore, messaggio che dice cosa è già stato salvato.'],
   ['V12', '2026-11-20', 'Ricevute PEC di accettazione e di avvenuta consegna lette sempre da daticert.xml senza AI, anche se lo zip contiene PDF (copia del ricorso), archiviando solo lo zip originale; se l\'invio è già registrato la consegna viene aggiunta alle note dell\'evento ("consegnata il gg/mm alle hh:mm"). Messaggi PEC senza allegati (es. riscontri dell\'ente): il testo della mail viene letto dall\'AI, abbinato alla multa e archiviato insieme allo zip.'],
   ['V11.2', '2026-11-15', 'Ricevute PEC di accettazione e di avvenuta consegna lette direttamente da daticert.xml (data, ora, destinatario, oggetto e numero di verbale), senza AI: abbinate alla multa e registrate come invio del ricorso; archiviato lo zip originale. Se l\'invio è già registrato, la ricevuta viene solo archiviata.'],
@@ -1251,6 +1257,7 @@ async function renderDocs(m) {
     const files = await listFiles(m);
     box.innerHTML = `<div class="files">${files.map(f => `<div class="file"><span>${/\.pdf$/i.test(f.name) ? '📄' : /\.(png|jpe?g|webp|gif|heic)$/i.test(f.name) ? '🖼' : /\.docx?$/i.test(f.name) ? '📝' : '📎'}</span><span class="nm" data-open="${esc(f.name)}" title="${esc(f.name)}">${esc(f.name)}</span><span class="small muted num">${new Date(f.mod).toLocaleDateString('it-IT')}</span>${/\.(pdf|png|jpe?g|webp|gif)$/i.test(f.name) ? `<button class="btn small ghost" data-ai="${esc(f.name)}" title="Leggi il documento con l'AI e proponi aggiornamenti">Leggi con AI</button>` : ''}${/\.zip$/i.test(f.name) ? `<button class="btn small ghost" data-unz="${esc(f.name)}" title="Estrai i file nella cartella della multa, con i nomi originali">Estrai</button><button class="btn small ghost" data-aiz="${esc(f.name)}" title="Estrai, leggi con l'AI e salva i file con nomi chiari">Leggi con AI</button>` : ''}</div>`).join('') || '<div class="small muted">Cartella vuota.</div>'}</div>
       <div class="drop" id="dDrop" style="margin-top:10px">Trascina qui i file da salvare nella cartella della multa</div>
+      <input id="dNote" class="ainote" type="text" style="width:100%;margin-top:8px" placeholder="Nota per l'AI (facoltativa): viene usata con il prossimo «Leggi con AI»">
       <div style="margin-top:8px;display:flex;gap:8px"><button class="btn small ghost" id="dUnlink">Scollega cartella</button></div>`;
     $$('#dDocs [data-open]').forEach(el => el.onclick = () => openFile(files.find(f => f.name === el.dataset.open)));
     $$('#dDocs [data-ai]').forEach(el => el.onclick = async () => { const f = await fileOf(files.find(x => x.name === el.dataset.ai)); startExtraction([f], {multa: m, alreadySaved: el.dataset.ai}); });
@@ -1281,6 +1288,7 @@ async function addDocsToMulta(m, files) {
   if (!files.length) return;
   try {
     const flat = [];
+    files = await groupPhotos(files); if (!files.length) return;
     for (const f of files) { if (isZip(f)) flat.push(...(await unzipFiles(f)).files); else flat.push(await compressImage(f)); }
     files = flat;
     for (const f of files) await saveFileToMulta(m, f); toast(files.length === 1 ? 'File salvato nella cartella' : files.length + ' file salvati'); renderDocs(m); refreshBehind(); }
@@ -1605,7 +1613,75 @@ async function compressImage(file) {
   } catch (e) { return file; }
 }
 function openNewDocFlow() { pickFiles(files => startExtraction(files, {})); }
+
+/* ============================== foto a più pagine ============================== */
+const isImgFile = f => /^image\//i.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name);
+/** Converte una foto in JPEG (anche PNG/WebP/HEIC se il browser li decodifica), lato lungo max 2200 px. */
+async function toJpeg(file) {
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+    return new File([b], file.name.replace(/\.\w+$/, '') + '.jpg', {type: 'image/jpeg'});
+  } catch (e) { return file; }
+}
+/** Unisce più foto (nell'ordine dato) in un unico PDF A4, una pagina per foto. */
+async function imagesToPdf(images, name) {
+  const {PDFDocument} = await loadPdfLib();
+  const doc = await PDFDocument.create(); doc.setCreator('Gestione Multe ' + APP_VERSION);
+  for (const f of images) await appendFileToPdf(doc, await toJpeg(f));
+  return new File([await doc.save()], name || ('Documento da foto (' + images.length + ' pagine).pdf'), {type: 'application/pdf'});
+}
+/** Se tra i file scelti ci sono 2+ foto, chiede se sono pagine dello stesso documento e in quel caso le unisce in un PDF. */
+async function groupPhotos(files) {
+  const imgs = files.filter(isImgFile);
+  if (imgs.length < 2) return files;
+  const same = await new Promise(res => {
+    modal('Più foto selezionate', `<p>Hai scelto <b>${imgs.length} foto</b>. Sono pagine dello stesso documento (es. fronte e retro di un verbale)?</p><p class="small muted">Sì: vengono lette insieme e archiviate come un unico PDF, nell'ordine in cui le hai scelte. No: ogni foto viene letta come un documento a sé.</p>`,
+      `<button class="btn" id="gpNo">No, documenti diversi</button><button class="btn primary" id="gpYes">Sì, stesso documento</button>`, '', () => res(null));
+    $('#gpYes').onclick = () => { state._mc = null; closeModal(); res(true); };
+    $('#gpNo').onclick = () => { state._mc = null; closeModal(); res(false); };
+  });
+  if (same === null) return [];
+  if (!same) return files;
+  try { const pdf = await imagesToPdf(imgs); return [pdf, ...files.filter(f => !isImgFile(f))]; }
+  catch (e) { alert('Non riesco a unire le foto: ' + e.message + '. Le leggo una per una.'); return files; }
+}
+/** Pulsante 📷: scatto di una o più pagine, con miniature da riordinare o scartare, poi un'unica lettura. */
+function openCamFlow(ctx) {
+  const pages = [];
+  const shoot = () => { const p = $('#camPick'); p.value = ''; p.onchange = () => { if (p.files.length) { pages.push(...p.files); draw(); } }; p.click(); };
+  const draw = () => {
+    if (!$('#camLog')) {
+      modal('📷 Foto del documento', `<div class="small muted" style="margin-bottom:8px">Scatta tutte le pagine del documento (es. fronte e retro), poi premi «Fatto»: verranno lette insieme e archiviate come un unico PDF.</div><div id="camLog" style="display:flex;flex-wrap:wrap;gap:10px"></div><input id="camNote" class="ainote" type="text" style="width:100%;margin-top:12px" placeholder="Nota per l'AI (facoltativa)" value="${esc($('#aiNote')?.value || '')}">`,
+        `<button class="btn" id="camCancel" style="margin-right:auto">Annulla</button><button class="btn" id="camMore">📷 Aggiungi pagina</button><button class="btn primary" id="camDone">Fatto</button>`);
+      $('#camCancel').onclick = closeModal; $('#camMore').onclick = shoot;
+      $('#camDone').onclick = async () => {
+        if (!pages.length) return; $('#camDone').disabled = true;
+        let files = pages;
+        if (pages.length > 1) { try { files = [await imagesToPdf(pages, 'Documento da foto (' + pages.length + ' pagine).pdf')]; } catch (e) { alert('Non riesco a unire le foto: ' + e.message); $('#camDone').disabled = false; return; } }
+        const nota = $('#camNote').value.trim(); if ($('#aiNote')) $('#aiNote').value = ''; closeModal(); startExtraction(files, {...ctx, grouped: true, nota});
+      };
+    }
+    $('#camLog').innerHTML = pages.map((f, i) => `<div style="width:110px;text-align:center"><img src="${URL.createObjectURL(f)}" style="width:110px;height:146px;object-fit:cover;border:1px solid var(--border-strong);border-radius:6px"><div class="small">Pagina ${i + 1}</div><div><button class="btn small ghost" data-cu="${i}" ${i ? '' : 'disabled'}>←</button><button class="btn small ghost" data-cx="${i}" title="Elimina">✕</button><button class="btn small ghost" data-cd="${i}" ${i < pages.length - 1 ? '' : 'disabled'}>→</button></div></div>`).join('') || '<div class="small muted">Nessuna pagina.</div>';
+    $$('[data-cu]').forEach(b => b.onclick = () => { const i = +b.dataset.cu; [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]]; draw(); });
+    $$('[data-cd]').forEach(b => b.onclick = () => { const i = +b.dataset.cd; [pages[i + 1], pages[i]] = [pages[i], pages[i + 1]]; draw(); });
+    $$('[data-cx]').forEach(b => b.onclick = () => { pages.splice(+b.dataset.cx, 1); draw(); });
+    $('#camDone').disabled = !pages.length;
+  };
+  shoot();
+}
+/** Nota per l'AI scritta dall'utente (scheda aperta o barra in alto); si svuota dopo l'uso. */
+function takeNote(ctx) {
+  const d = $('#dNote'), h = $('#aiNote');
+  const v = ((ctx.multa && d && d.value.trim()) || (h && h.value.trim()) || '').slice(0, 1000);
+  if (v) { if (d) d.value = ''; if (h) h.value = ''; }
+  return v;
+}
 async function startExtraction(files, ctx) {
+  if (ctx.nota === undefined) ctx = {...ctx, nota: takeNote(ctx)};
+  if (!ctx.grouped) { files = await groupPhotos(files); if (!files.length) return; }
   files = await Promise.all(files.map(compressImage));
   for (const file of files) {
     let group = [file], extra = {};
@@ -1646,6 +1722,7 @@ function extractOne(files, ctx) {
     if (hasKey) {
       try {
         const content = [];
+        if (ctx.nota) content.push({type: 'text', text: 'NOTA DELL\'UTENTE su questo documento (indicazione da tenere in forte considerazione per capire il tipo di documento, la multa a cui collegarlo e le date; se è in contrasto con quanto scritto nel documento, prevale il documento):\n' + ctx.nota + (ctx.multa ? '' : '\nSe la nota indica luogo, data o numero di verbale della multa a cui si riferisce, riportali nei campi numero_verbale, data_infrazione e luogo_comune del verbale originario.')});
         if (ctx.mailBody && !ctx.mailText) content.push({type: 'text', text: 'Testo della mail con cui sono arrivati gli allegati (solo contesto: può indicare il giorno di arrivo della notifica):\n\n' + ctx.mailBody});
         if (ctx.mailText) content.push({type: 'text', text: 'Messaggio PEC ricevuto (senza allegati), testo integrale:\n\n' + ctx.mailText});
         else for (let i = 0; i < files.length; i++) { if (files.length > 1) content.push({type: 'text', text: `Documento ${i + 1}: ${files[i].name}`}); content.push(await fileBlock(files[i])); }
@@ -1674,7 +1751,7 @@ function showReview(files, x, err, ctx, resolve) {
     nVerbale: x.numero_verbale || '', ente: x.ente || '', tipo: x.tipo_infrazione || 'Non specificato', dettaglio: x.dettaglio_infrazione || '', articolo: x.articolo_cds || '',
     importo: x.importo_ridotto_5gg ?? x.importo_60gg ?? null, importo60: x.importo_60gg ?? null, dataNotifica: isVerbale ? (ctx.pecDate || x.data_notifica || todayISO()) : '', modalitaNotifica: ctx.pecDate && isVerbale ? 'PEC' : '',
     noleggio: !!vObj?.noleggio, richiedeDatiConducente: !!x.richiede_dati_conducente || TIPI_PUNTI.includes(x.tipo_infrazione),
-    cartella: '', collegataA: '', pendenze: [], chiusa: false, note: '', eventi: [], origine: 'Caricato da ' + (ctx.zipName || file.name)
+    cartella: '', collegataA: '', pendenze: [], chiusa: false, note: ctx.nota ? 'Nota al caricamento: ' + ctx.nota : '', eventi: [], origine: 'Caricato da ' + (ctx.zipName || file.name)
   };
   const refM = x.verbale_riferimento ? findByVerbale(x.verbale_riferimento, x.verbale_riferimento_data) : null;
   if (x.data_acquisizione_dati) draft.dataAcqDati = x.data_acquisizione_dati;
@@ -1685,11 +1762,11 @@ function showReview(files, x, err, ctx, resolve) {
   const invioDest = /prefett|\.pref|pec\.interno\.it/i.test(dTxt) ? 'prefetto' : /polizia|comando|comune|organo|municipal|\bpm\b|plocale|vigili/i.test(dTxt) ? 'organo' : 'prefetto';
   const evDraft = {tipo: x.tipo_documento === 'sentenza' && /accolt/i.test(x.esito || '') ? 'accolto' : evTipo,
     data: x.tipo_documento === 'convocazione_udienza' ? (x.data_udienza || '') : (ctx.pecDate || x.data_notifica || x.data_documento || todayISO()), importo: x.importo_documento ?? null,
-    note: [DOC_TIPI[x.tipo_documento], x.numero_atto ? 'n. ' + x.numero_atto : '', x.sintesi].filter(Boolean).join(' – ')};
+    note: [DOC_TIPI[x.tipo_documento], x.numero_atto ? 'n. ' + x.numero_atto : '', x.sintesi].filter(Boolean).join(' – ') + (ctx.nota ? '\nNota al caricamento: ' + ctx.nota : '')};
   if (isInvioDoc(x)) {
     evDraft.data = x.invio_data || ctx.pecDate || evDraft.data;
     evDraft.modalita = x.invio_modalita || (x.tipo_documento === 'ricevuta_invio_pec' ? 'PEC' : 'raccomandata A/R');
-    evDraft.note = ['Ricorso inviato', x.invio_destinatario ? 'a ' + x.invio_destinatario : '', x.invio_codice ? 'codice ' + x.invio_codice : ''].filter(Boolean).join(' · ');
+    evDraft.note = ['Ricorso inviato', x.invio_destinatario ? 'a ' + x.invio_destinatario : '', x.invio_codice ? 'codice ' + x.invio_codice : ''].filter(Boolean).join(' · ') + (ctx.nota ? '\nNota al caricamento: ' + ctx.nota : '');
   }
   const ok = state.dirStatus === 'ok';
   const body = `
@@ -1704,6 +1781,7 @@ function showReview(files, x, err, ctx, resolve) {
       <div class="fld full" id="rvPayCheck"></div>
     </div></div></div>` : ''}
     ${x.noleggio && !vObj ? `<div class="banner warn small">L'AI indica che il veicolo potrebbe essere a noleggio o in locazione: se è un noleggio spunta «Veicolo a noleggio» (cambia il calcolo dei 90 giorni per la notifica).</div>` : ''}
+    ${ctx.nota ? `<div class="banner info small">📝 La tua nota per l'AI: <b>${esc(ctx.nota)}</b></div>` : ''}
     ${ctx.ricevutaPec ? `<div class="banner info small">📨 Ricevuta PEC letta da <code>daticert.xml</code> (senza AI): verrà archiviato lo zip originale, che contiene la ricevuta firmata dal gestore.</div>` : ''}
     ${draft.collegataA && (x.tipo_infrazione === 'Mancata comunicazione dati' || refM) ? (() => { const o = getM(draft.collegataA); const dc = o && evSorted(o).filter(e => e.tipo === 'dati_conducente').pop(); return `<div class="banner info small" style="display:block">🔗 <b>Nuovo verbale collegato a una multa già registrata</b>: ${esc(mLabel(o))} · verbale ${esc(o.nVerbale || '—')}. Viene creata una multa nuova (ha numero, importo e scadenze propri) con «Collegata a» già impostato.${dc ? `<div style="margin-top:4px">Sulla multa originale risulta già <b>comunicato il ${fd(dc.data)}</b> il dato del conducente: dalla scheda nuova potrai generare il ricorso con il motivo art. 126-bis già compilato.</div>` : ''}${x.verbale_riferimento_notifica && o.dataNotifica && x.verbale_riferimento_notifica !== o.dataNotifica ? `<div style="margin-top:4px">⚠︎ Il nuovo verbale indica come notifica dell'originale il <b>${fd(x.verbale_riferimento_notifica)}</b>, nella scheda c'è il ${fd(o.dataNotifica)}: verifica.</div>` : ''}</div>`; })() : x.verbale_riferimento ? `<div class="banner warn small">Il verbale rinvia al verbale ${esc(x.verbale_riferimento)}, ma non l'ho trovato tra le multe registrate: scegli tu la multa in «Collegata a».</div>` : ''}
     ${ctx.mailText ? `<div class="banner info small">📨 Messaggio PEC senza allegati: l'AI ha letto il testo della mail. Verranno archiviati lo zip originale e il testo in un file .txt.</div>` : ''}
@@ -1715,7 +1793,7 @@ function showReview(files, x, err, ctx, resolve) {
     </div>
     <div id="rvNew" class="sec"><h4>Nuova multa</h4><div class="in"><div class="grid2">${FIELDS.map(f => fieldHTML(f, draft, 'rv')).join('')}
       <div class="fld full"><label>Collegata a</label><select data-f="collegataA"><option value="">—</option>${state.db.multe.slice().sort((a, b) => (b.dataInfrazione || '').localeCompare(a.dataInfrazione || '')).map(m => `<option value="${m.id}" ${m.id === draft.collegataA ? 'selected' : ''}>${esc(mLabel(m))} · ${esc(m.nVerbale)}</option>`).join('')}</select></div>
-      <div class="fld full"><label>Note</label><textarea data-f="note" rows="2"></textarea></div></div>${datalists()}</div></div>
+      <div class="fld full"><label>Note</label><textarea data-f="note" rows="2">${esc(draft.note || '')}</textarea></div></div>${datalists()}</div></div>
     <div id="rvEx" class="sec"><h4>Aggiungi a multa esistente</h4><div class="in"><div class="grid2">
       <div class="fld full"><label>Multa</label><select id="rvTarget">${cands.length ? '' : '<option value="">— nessuna multa corrispondente: scegli tu —</option>'}${(cands.length ? cands.map(c => c.m) : []).concat(state.db.multe.filter(m => !cands.some(c => c.m === m)).sort((a, b) => (b.dataInfrazione || '').localeCompare(a.dataInfrazione || ''))).map((m, i) => `<option value="${m.id}">${i < cands.length ? '★ ' : ''}${esc(mLabel(m))} · ${esc(m.nVerbale)}</option>`).join('')}</select></div>
       <div class="fld"><label>Evento da registrare</label><select id="rvEvTipo">${Object.entries(EV).map(([k, v]) => `<option value="${k}" ${k === evDraft.tipo && !(isVerbale && ctx.multa !== undefined) ? 'selected' : ''}>${v.l}</option>`).join('')}<option value="__none" ${isVerbale || (isInvioDoc(x) && cands[0] && evSorted(cands[0].m).some(e => (e.tipo === 'ricorso_prefetto' || e.tipo === 'ricorso_gdp') && !bozzaPendente(cands[0].m))) ? 'selected' : ''}>Nessun evento (solo archivia i file)</option></select></div>
@@ -2627,7 +2705,7 @@ $$('nav.tabs button').forEach(b => b.onclick = () => { state.view = b.dataset.vi
 $('#btnNewDoc').onclick = openNewDocFlow;
 $('#btnNewManual').onclick = openManualNew;
 $('#btnSettings').onclick = openSettings;
-$('#btnCam').onclick = () => { const p = $('#camPick'); p.value = ''; p.onchange = () => { if (p.files.length) startExtraction([...p.files], state.openId && $('#drawer') ? {multa: getM(state.openId)} : {}); }; p.click(); };
+$('#btnCam').onclick = () => openCamFlow(state.openId && $('#drawer') ? {multa: getM(state.openId)} : {});
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#modalBg')) closeModal(); else if ($('#drawer')) closeDrawer(); } });
 // trascina un documento ovunque nella pagina per caricarlo
 let dragDepth = 0;
