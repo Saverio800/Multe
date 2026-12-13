@@ -234,7 +234,7 @@ body.welcome-mode .upbox,body.welcome-mode .siderow{display:none!important}
 .ph-grid{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .ph-one img{width:100%;max-height:52vh;object-fit:contain;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-2)}
 .ph-acts{display:flex;gap:12px;margin-top:12px}
-.ph-acts button{flex:1;font-size:22px;padding:12px;justify-content:center}
+.ph-acts button{flex:1;font-size:16px;padding:12px;justify-content:center}
 @media (max-width:700px){
   .only-mobile{display:inline-flex}
   .top-in{gap:8px;padding-top:8px;padding-bottom:8px}
@@ -244,7 +244,7 @@ body.welcome-mode .upbox,body.welcome-mode .siderow{display:none!important}
   .sidecol .arch{flex:1;min-width:0;justify-content:flex-start}
   .siderow{order:2}
   .sidecol .arch{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;line-height:30px;padding:0 10px}
-  .brand #verTag{display:none}
+  .brand{font-size:14px} .brand #verTag{font-size:10px;padding:1px 5px}
   nav.tabs button{padding:6px 10px}
   .arch{font-size:12px}
   .ainote{width:100%}
@@ -263,7 +263,7 @@ body.welcome-mode .upbox,body.welcome-mode .siderow{display:none!important}
 </head>
 <body>
 <header class="top"><div class="top-in">
-  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.4.1</span></div>
+  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.4.2</span></div>
   <nav class="tabs"><button data-view="multe" class="on">Multe</button><button data-view="sintesi">Sintesi</button></nav>
   <div class="spacer"></div>
   <div class="upbox" id="upBox">
@@ -276,13 +276,15 @@ body.welcome-mode .upbox,body.welcome-mode .siderow{display:none!important}
   </div>
 </div></header>
 <main id="main"></main>
-<input type="file" id="camPick" accept="image/*" multiple class="hidden">
+<input type="file" id="camPick" accept="image/*" capture="environment" class="hidden">
+<input type="file" id="galPick" accept="image/*" multiple class="hidden">
 <input type="file" id="filePick" multiple accept="application/pdf,image/*,.zip,application/zip,.eml,message/rfc822,.p7m" class="hidden">
 <script>
 'use strict';
-const APP_VERSION = 'V12.4.1';
+const APP_VERSION = 'V12.4.2';
 const APP_DATE = '2026-09-30'; // V3
 const CHANGELOG = [
+  ['V12.4.2', '2026-12-13', 'Schermata foto: al posto di «＋» due pulsanti, «📷 Scatta» (apre sempre la fotocamera) e «🖼 Galleria» (anche più foto); versione di nuovo visibile sul telefono.'],
   ['V12.4.1', '2026-12-13', 'Barra in alto più compatta: stato OneDrive sotto «Nuova multa» e «Impostazioni»; sul telefono «Nuova multa» di nuovo visibile e impostazioni sulla stessa riga dello stato OneDrive.'],
   ['V12.4', '2026-12-13', 'Caricamento unificato: un solo blocco «Carica documento» con la nota per l\'AI incorporata e lo stato OneDrive sopra (tolto il pulsante 📷 Foto). Scegliendo foto, scattate o dalla galleria, si apre la schermata delle foto con anteprima, nota e due pulsanti grandi: ＋ aggiungi un\'altra foto, ✓ leggi; tutte le foto sono pagine dello stesso documento e vengono unite in un PDF.'],
   ['V12.3', '2026-12-13', 'Nota per l\'AI: campo facoltativo accanto a «Carica documento», nella scheda della multa e nella finestra delle foto. La nota viene inviata all\'AI insieme al documento per aiutarla a riconoscerlo e collegarlo, compare nella scheda di controllo e viene salvata nelle note («Nota al caricamento: …»).'],
@@ -1662,8 +1664,9 @@ function photoScreen(imgs, nota, showNote = true) {
     const finish = v => { if (done) return; done = true; state._mc = null; closeModal(); resolve(v); };
     modal('Foto del documento', `<div id="phLog"></div>
       ${showNote ? `<input id="phNote" class="ainote" type="text" style="width:100%;margin-top:12px" placeholder="Nota per l'AI su questo documento (facoltativa)" value="${esc(nota || '')}">` : ''}
-      <div class="ph-acts"><button class="btn" id="phMore" title="Aggiungi un'altra foto (fotocamera o galleria)">＋</button><button class="btn primary" id="phOk" title="Ok così">✓</button></div>
-      <div class="small muted" style="margin-top:8px;text-align:center">＋ aggiungi un'altra pagina (es. il retro) · ✓ ok così</div>
+      <div class="small muted" style="margin-top:12px;text-align:center">Aggiungi un'altra pagina (es. il retro):</div>
+      <div class="ph-acts" style="margin-top:6px"><button class="btn" id="phCam">📷 Scatta</button><button class="btn" id="phGal">🖼 Galleria</button></div>
+      <div class="ph-acts"><button class="btn primary" id="phOk">✓ Ok così</button></div>
       <div class="small" style="margin-top:10px;text-align:center"><a href="#" id="phSep">Sono documenti diversi: leggili separatamente</a></div>`, '', '', () => { if (!done) { done = true; resolve(null); } });
     const urls = new Map(); const url = f => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
     const draw = () => {
@@ -1676,7 +1679,8 @@ function photoScreen(imgs, nota, showNote = true) {
       $$('#phLog [data-cx]').forEach(b => b.onclick = () => { pages.splice(+b.dataset.cx, 1); draw(); });
     };
     draw();
-    $('#phMore').onclick = () => { const p = $('#camPick'); p.value = ''; p.onchange = () => { pages.push(...[...p.files].filter(isImgFile)); draw(); }; p.click(); };
+    const add = id => { const p = $(id); p.value = ''; p.onchange = () => { pages.push(...[...p.files].filter(isImgFile)); draw(); }; p.click(); };
+    $('#phCam').onclick = () => add('#camPick'); $('#phGal').onclick = () => add('#galPick');
     const nt = () => showNote ? $('#phNote').value.trim() : nota;
     $('#phSep').onclick = e => { e.preventDefault(); finish({files: pages, nota: nt(), separate: true}); };
     $('#phOk').onclick = async () => {
