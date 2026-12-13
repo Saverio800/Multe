@@ -223,13 +223,14 @@ table.piv tr.tot td{font-weight:700;border-top:2px solid var(--border-strong)}
 body.welcome-mode #btnNewDoc,body.welcome-mode #btnNewManual,body.welcome-mode #btnSettings,body.welcome-mode nav.tabs,body.welcome-mode #archStatus{display:none!important}
 .only-mobile{display:none}
 .ainote{width:230px;padding:7px 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13px}
-body.welcome-mode .upcol{display:none!important}
-.upcol{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+body.welcome-mode .upbox,body.welcome-mode .siderow{display:none!important}
+.sidecol{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.siderow{display:flex;gap:8px;justify-content:flex-end}
+.sidecol .arch{justify-content:center;padding:3px 10px}
 .upbox{display:flex;flex-direction:column;border:1px solid var(--accent, #2f6fd6);border-radius:10px;overflow:hidden;background:var(--surface);min-width:340px}
 .upbox #btnNewDoc{border-radius:0;border:0;padding:9px 14px;font-size:14px;justify-content:center}
 .upbox #aiNote{border:0;border-top:1px solid var(--border);padding:7px 12px;font:inherit;font-size:12.5px;background:var(--surface);color:var(--text);outline:none}
 .upbox #aiNote:focus{background:var(--surface-2)}
-.upcol .arch{justify-content:center}
 .ph-grid{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .ph-one img{width:100%;max-height:52vh;object-fit:contain;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-2)}
 .ph-acts{display:flex;gap:12px;margin-top:12px}
@@ -237,10 +238,14 @@ body.welcome-mode .upcol{display:none!important}
 @media (max-width:700px){
   .only-mobile{display:inline-flex}
   .top-in{gap:8px;padding-top:8px;padding-bottom:8px}
-  #btnNewManual{display:none}
   #btnSettings{padding:7px 9px} #btnSettings::after{content:''}
-  .upcol{order:10;width:100%}
-  .upbox{min-width:0}
+  .upbox{order:10;width:100%;min-width:0}
+  .sidecol{order:11;width:100%;flex-direction:row;align-items:center}
+  .sidecol .arch{flex:1;min-width:0;justify-content:flex-start}
+  .siderow{order:2}
+  .sidecol .arch{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;line-height:30px;padding:0 10px}
+  .brand #verTag{display:none}
+  nav.tabs button{padding:6px 10px}
   .arch{font-size:12px}
   .ainote{width:100%}
   .brand{font-size:15px}
@@ -258,27 +263,27 @@ body.welcome-mode .upcol{display:none!important}
 </head>
 <body>
 <header class="top"><div class="top-in">
-  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.4</span></div>
+  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.4.1</span></div>
   <nav class="tabs"><button data-view="multe" class="on">Multe</button><button data-view="sintesi">Sintesi</button></nav>
   <div class="spacer"></div>
-  <div class="upcol">
-    <div class="arch" id="archStatus"></div>
-    <div class="upbox" id="upBox">
-      <button class="btn primary" id="btnNewDoc">＋ Carica documento</button>
-      <input id="aiNote" type="text" placeholder="Nota per l'AI su questo caricamento (facoltativa)" title="Viene inviata all'AI insieme al documento che carichi (es. «ricevuta raccomandata del ricorso per la multa di Roma del 03/07»)">
-    </div>
+  <div class="upbox" id="upBox">
+    <button class="btn primary" id="btnNewDoc">＋ Carica documento</button>
+    <input id="aiNote" type="text" placeholder="Nota per l'AI su questo caricamento (facoltativa)" title="Viene inviata all'AI insieme al documento che carichi (es. «ricevuta raccomandata del ricorso per la multa di Roma del 03/07»)">
   </div>
-  <button class="btn" id="btnNewManual">Nuova multa</button>
-  <button class="btn ghost" id="btnSettings" title="Impostazioni">⚙︎<span class="hide-m"> Impostazioni</span></button>
+  <div class="sidecol">
+    <div class="siderow"><button class="btn" id="btnNewManual">Nuova multa</button><button class="btn ghost" id="btnSettings" title="Impostazioni">⚙︎<span class="hide-m"> Impostazioni</span></button></div>
+    <div class="arch" id="archStatus"></div>
+  </div>
 </div></header>
 <main id="main"></main>
 <input type="file" id="camPick" accept="image/*" multiple class="hidden">
 <input type="file" id="filePick" multiple accept="application/pdf,image/*,.zip,application/zip,.eml,message/rfc822,.p7m" class="hidden">
 <script>
 'use strict';
-const APP_VERSION = 'V12.4';
+const APP_VERSION = 'V12.4.1';
 const APP_DATE = '2026-09-30'; // V3
 const CHANGELOG = [
+  ['V12.4.1', '2026-12-13', 'Barra in alto più compatta: stato OneDrive sotto «Nuova multa» e «Impostazioni»; sul telefono «Nuova multa» di nuovo visibile e impostazioni sulla stessa riga dello stato OneDrive.'],
   ['V12.4', '2026-12-13', 'Caricamento unificato: un solo blocco «Carica documento» con la nota per l\'AI incorporata e lo stato OneDrive sopra (tolto il pulsante 📷 Foto). Scegliendo foto, scattate o dalla galleria, si apre la schermata delle foto con anteprima, nota e due pulsanti grandi: ＋ aggiungi un\'altra foto, ✓ leggi; tutte le foto sono pagine dello stesso documento e vengono unite in un PDF.'],
   ['V12.3', '2026-12-13', 'Nota per l\'AI: campo facoltativo accanto a «Carica documento», nella scheda della multa e nella finestra delle foto. La nota viene inviata all\'AI insieme al documento per aiutarla a riconoscerlo e collegarlo, compare nella scheda di controllo e viene salvata nelle note («Nota al caricamento: …»).'],
   ['V12.2', '2026-12-12', 'Documenti di più pagine da foto: il pulsante 📷 Foto permette di scattare più pagine (fronte/retro), riordinarle o scartarle, e le invia all\'AI come un unico documento; scegliendo più foto insieme la dashboard chiede se sono pagine dello stesso documento. Le foto vengono archiviate unite in un solo PDF.'],
