@@ -220,17 +220,29 @@ table.piv tr.tot td{font-weight:700;border-top:2px solid var(--border-strong)}
   .top-in,main{padding-left:16px;padding-right:16px}
 }
 @media (max-width:700px){ header.top{position:static} }
-body.welcome-mode #btnNewDoc,body.welcome-mode #btnNewManual,body.welcome-mode #btnSettings,body.welcome-mode #btnCam,body.welcome-mode nav.tabs,body.welcome-mode #archStatus{display:none!important}
+body.welcome-mode #btnNewDoc,body.welcome-mode #btnNewManual,body.welcome-mode #btnSettings,body.welcome-mode nav.tabs,body.welcome-mode #archStatus{display:none!important}
 .only-mobile{display:none}
 .ainote{width:230px;padding:7px 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13px}
-body.welcome-mode #aiNote{display:none!important}
+body.welcome-mode .upcol{display:none!important}
+.upcol{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.upbox{display:flex;flex-direction:column;border:1px solid var(--accent, #2f6fd6);border-radius:10px;overflow:hidden;background:var(--surface);min-width:340px}
+.upbox #btnNewDoc{border-radius:0;border:0;padding:9px 14px;font-size:14px;justify-content:center}
+.upbox #aiNote{border:0;border-top:1px solid var(--border);padding:7px 12px;font:inherit;font-size:12.5px;background:var(--surface);color:var(--text);outline:none}
+.upbox #aiNote:focus{background:var(--surface-2)}
+.upcol .arch{justify-content:center}
+.ph-grid{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.ph-one img{width:100%;max-height:52vh;object-fit:contain;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-2)}
+.ph-acts{display:flex;gap:12px;margin-top:12px}
+.ph-acts button{flex:1;font-size:22px;padding:12px;justify-content:center}
 @media (max-width:700px){
   .only-mobile{display:inline-flex}
   .top-in{gap:8px;padding-top:8px;padding-bottom:8px}
   #btnNewManual{display:none}
   #btnSettings{padding:7px 9px} #btnSettings::after{content:''}
-  .arch{order:10;width:100%;font-size:12px}
-  .ainote{order:11;width:100%}
+  .upcol{order:10;width:100%}
+  .upbox{min-width:0}
+  .arch{font-size:12px}
+  .ainote{width:100%}
   .brand{font-size:15px}
   .todo-list{grid-template-columns:1fr;padding:10px}
   .filters select{flex:1 1 45%}
@@ -246,24 +258,28 @@ body.welcome-mode #aiNote{display:none!important}
 </head>
 <body>
 <header class="top"><div class="top-in">
-  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.3</span></div>
+  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.4</span></div>
   <nav class="tabs"><button data-view="multe" class="on">Multe</button><button data-view="sintesi">Sintesi</button></nav>
   <div class="spacer"></div>
-  <div class="arch" id="archStatus"></div>
-  <input id="aiNote" class="ainote" type="text" placeholder="Nota per l'AI (facoltativa)" title="Se scrivi qualcosa qui, viene inviato all'AI insieme al prossimo documento caricato (es. «ricevuta raccomandata del ricorso per la multa di Roma del 03/07»)">
-  <button class="btn primary" id="btnNewDoc">＋ Carica documento</button>
-  <button class="btn only-mobile" id="btnCam" title="Scatta una foto del verbale">📷 Foto</button>
+  <div class="upcol">
+    <div class="arch" id="archStatus"></div>
+    <div class="upbox" id="upBox">
+      <button class="btn primary" id="btnNewDoc">＋ Carica documento</button>
+      <input id="aiNote" type="text" placeholder="Nota per l'AI su questo caricamento (facoltativa)" title="Viene inviata all'AI insieme al documento che carichi (es. «ricevuta raccomandata del ricorso per la multa di Roma del 03/07»)">
+    </div>
+  </div>
   <button class="btn" id="btnNewManual">Nuova multa</button>
   <button class="btn ghost" id="btnSettings" title="Impostazioni">⚙︎<span class="hide-m"> Impostazioni</span></button>
 </div></header>
 <main id="main"></main>
-<input type="file" id="camPick" accept="image/*" capture="environment" class="hidden">
+<input type="file" id="camPick" accept="image/*" multiple class="hidden">
 <input type="file" id="filePick" multiple accept="application/pdf,image/*,.zip,application/zip,.eml,message/rfc822,.p7m" class="hidden">
 <script>
 'use strict';
-const APP_VERSION = 'V12.3';
+const APP_VERSION = 'V12.4';
 const APP_DATE = '2026-09-30'; // V3
 const CHANGELOG = [
+  ['V12.4', '2026-12-13', 'Caricamento unificato: un solo blocco «Carica documento» con la nota per l\'AI incorporata e lo stato OneDrive sopra (tolto il pulsante 📷 Foto). Scegliendo foto, scattate o dalla galleria, si apre la schermata delle foto con anteprima, nota e due pulsanti grandi: ＋ aggiungi un\'altra foto, ✓ leggi; tutte le foto sono pagine dello stesso documento e vengono unite in un PDF.'],
   ['V12.3', '2026-12-13', 'Nota per l\'AI: campo facoltativo accanto a «Carica documento», nella scheda della multa e nella finestra delle foto. La nota viene inviata all\'AI insieme al documento per aiutarla a riconoscerlo e collegarlo, compare nella scheda di controllo e viene salvata nelle note («Nota al caricamento: …»).'],
   ['V12.2', '2026-12-12', 'Documenti di più pagine da foto: il pulsante 📷 Foto permette di scattare più pagine (fronte/retro), riordinarle o scartarle, e le invia all\'AI come un unico documento; scegliendo più foto insieme la dashboard chiede se sono pagine dello stesso documento. Le foto vengono archiviate unite in un solo PDF.'],
   ['V12.1', '2026-12-05', 'Nuovo pulsante «Chiedi all\'AI» nella scheda della pratica per domande veloci (con dati, cronologia, multa collegata e, a scelta, i PDF della cartella). Mancata comunicazione dati: l\'AI legge il verbale di riferimento e collega la nuova multa all\'originale (anche se nello zip c\'è la copia del vecchio verbale); nel ricorso il motivo art. 126-bis viene compilato dalla comunicazione già inviata e gli allegati vengono proposti dalla cartella della multa originale; nelle due schede il collegamento è in evidenza. Veicoli a noleggio: nuovo campo «Data acquisizione dati locatario» letto dall\'AI, da cui parte il controllo dei 90 giorni. Caricamento più robusto: un nuovo tentativo automatico sulle chiamate OneDrive cadute per rete, nessun doppione premendo di nuovo Conferma dopo un errore, messaggio che dice cosa è già stato salvato.'],
@@ -1260,7 +1276,7 @@ async function renderDocs(m) {
       <input id="dNote" class="ainote" type="text" style="width:100%;margin-top:8px" placeholder="Nota per l'AI (facoltativa): viene usata con il prossimo «Leggi con AI»">
       <div style="margin-top:8px;display:flex;gap:8px"><button class="btn small ghost" id="dUnlink">Scollega cartella</button></div>`;
     $$('#dDocs [data-open]').forEach(el => el.onclick = () => openFile(files.find(f => f.name === el.dataset.open)));
-    $$('#dDocs [data-ai]').forEach(el => el.onclick = async () => { const f = await fileOf(files.find(x => x.name === el.dataset.ai)); startExtraction([f], {multa: m, alreadySaved: el.dataset.ai}); });
+    $$('#dDocs [data-ai]').forEach(el => el.onclick = async () => { const f = await fileOf(files.find(x => x.name === el.dataset.ai)); startExtraction([f], {multa: m, alreadySaved: el.dataset.ai, grouped: true}); });
     $$('#dDocs [data-unz]').forEach(el => el.onclick = async () => {
       try { const {files: fs} = await unzipFiles(await fileOf(files.find(x => x.name === el.dataset.unz))); for (const f of fs) await saveFileToMulta(m, f); toast(fs.length + ' file estratti nella cartella'); renderDocs(m); }
       catch (e) { alert('Errore estrazione: ' + e.message); }
@@ -1288,7 +1304,7 @@ async function addDocsToMulta(m, files) {
   if (!files.length) return;
   try {
     const flat = [];
-    files = await groupPhotos(files); if (!files.length) return;
+    if (files.some(isImgFile)) { const r = await photoScreen(files.filter(isImgFile), '', false); if (!r) return; files = [...files.filter(f => !isImgFile(f)), ...r.files]; }
     for (const f of files) { if (isZip(f)) flat.push(...(await unzipFiles(f)).files); else flat.push(await compressImage(f)); }
     files = flat;
     for (const f of files) await saveFileToMulta(m, f); toast(files.length === 1 ? 'File salvato nella cartella' : files.length + ' file salvati'); renderDocs(m); refreshBehind(); }
@@ -1633,44 +1649,37 @@ async function imagesToPdf(images, name) {
   for (const f of images) await appendFileToPdf(doc, await toJpeg(f));
   return new File([await doc.save()], name || ('Documento da foto (' + images.length + ' pagine).pdf'), {type: 'application/pdf'});
 }
-/** Se tra i file scelti ci sono 2+ foto, chiede se sono pagine dello stesso documento e in quel caso le unisce in un PDF. */
-async function groupPhotos(files) {
-  const imgs = files.filter(isImgFile);
-  if (imgs.length < 2) return files;
-  const same = await new Promise(res => {
-    modal('Più foto selezionate', `<p>Hai scelto <b>${imgs.length} foto</b>. Sono pagine dello stesso documento (es. fronte e retro di un verbale)?</p><p class="small muted">Sì: vengono lette insieme e archiviate come un unico PDF, nell'ordine in cui le hai scelte. No: ogni foto viene letta come un documento a sé.</p>`,
-      `<button class="btn" id="gpNo">No, documenti diversi</button><button class="btn primary" id="gpYes">Sì, stesso documento</button>`, '', () => res(null));
-    $('#gpYes').onclick = () => { state._mc = null; closeModal(); res(true); };
-    $('#gpNo').onclick = () => { state._mc = null; closeModal(); res(false); };
+/** Schermata delle foto: anteprima, nota per l'AI, ＋ per aggiungere foto (fotocamera o galleria), ✓ per confermare.
+ *  Tutte le foto sono pagine dello stesso documento e vengono unite in un PDF. Risolve {files, nota} oppure null se annullato. */
+function photoScreen(imgs, nota, showNote = true) {
+  return new Promise(resolve => {
+    const pages = [...imgs]; let done = false;
+    const finish = v => { if (done) return; done = true; state._mc = null; closeModal(); resolve(v); };
+    modal('Foto del documento', `<div id="phLog"></div>
+      ${showNote ? `<input id="phNote" class="ainote" type="text" style="width:100%;margin-top:12px" placeholder="Nota per l'AI su questo documento (facoltativa)" value="${esc(nota || '')}">` : ''}
+      <div class="ph-acts"><button class="btn" id="phMore" title="Aggiungi un'altra foto (fotocamera o galleria)">＋</button><button class="btn primary" id="phOk" title="Ok così">✓</button></div>
+      <div class="small muted" style="margin-top:8px;text-align:center">＋ aggiungi un'altra pagina (es. il retro) · ✓ ok così</div>
+      <div class="small" style="margin-top:10px;text-align:center"><a href="#" id="phSep">Sono documenti diversi: leggili separatamente</a></div>`, '', '', () => { if (!done) { done = true; resolve(null); } });
+    const urls = new Map(); const url = f => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
+    const draw = () => {
+      $('#phSep').parentElement.style.display = pages.length > 1 ? '' : 'none';
+      $('#phOk').disabled = !pages.length;
+      if (pages.length === 1) { $('#phLog').innerHTML = `<div class="ph-one"><img src="${url(pages[0])}"></div><div style="text-align:center;margin-top:4px"><button class="btn small ghost" data-cx="0">✕ Elimina foto</button></div>`; }
+      else $('#phLog').innerHTML = `<div class="ph-grid">${pages.map((f, i) => `<div style="width:120px;text-align:center"><img src="${url(f)}" style="width:120px;height:160px;object-fit:cover;border:1px solid var(--border-strong);border-radius:6px"><div class="small">Pagina ${i + 1}</div><div><button class="btn small ghost" data-cu="${i}" ${i ? '' : 'disabled'}>←</button><button class="btn small ghost" data-cx="${i}" title="Elimina">✕</button><button class="btn small ghost" data-cd="${i}" ${i < pages.length - 1 ? '' : 'disabled'}>→</button></div></div>`).join('') || '<div class="small muted">Nessuna foto: premi ＋</div>'}</div>`;
+      $$('#phLog [data-cu]').forEach(b => b.onclick = () => { const i = +b.dataset.cu; [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]]; draw(); });
+      $$('#phLog [data-cd]').forEach(b => b.onclick = () => { const i = +b.dataset.cd; [pages[i + 1], pages[i]] = [pages[i], pages[i + 1]]; draw(); });
+      $$('#phLog [data-cx]').forEach(b => b.onclick = () => { pages.splice(+b.dataset.cx, 1); draw(); });
+    };
+    draw();
+    $('#phMore').onclick = () => { const p = $('#camPick'); p.value = ''; p.onchange = () => { pages.push(...[...p.files].filter(isImgFile)); draw(); }; p.click(); };
+    const nt = () => showNote ? $('#phNote').value.trim() : nota;
+    $('#phSep').onclick = e => { e.preventDefault(); finish({files: pages, nota: nt(), separate: true}); };
+    $('#phOk').onclick = async () => {
+      if (!pages.length) return; $('#phOk').disabled = true;
+      try { const files = pages.length > 1 ? [await imagesToPdf(pages, 'Documento da foto (' + pages.length + ' pagine).pdf')] : [...pages]; finish({files, nota: nt()}); }
+      catch (e) { alert('Non riesco a unire le foto: ' + e.message); $('#phOk').disabled = false; }
+    };
   });
-  if (same === null) return [];
-  if (!same) return files;
-  try { const pdf = await imagesToPdf(imgs); return [pdf, ...files.filter(f => !isImgFile(f))]; }
-  catch (e) { alert('Non riesco a unire le foto: ' + e.message + '. Le leggo una per una.'); return files; }
-}
-/** Pulsante 📷: scatto di una o più pagine, con miniature da riordinare o scartare, poi un'unica lettura. */
-function openCamFlow(ctx) {
-  const pages = [];
-  const shoot = () => { const p = $('#camPick'); p.value = ''; p.onchange = () => { if (p.files.length) { pages.push(...p.files); draw(); } }; p.click(); };
-  const draw = () => {
-    if (!$('#camLog')) {
-      modal('📷 Foto del documento', `<div class="small muted" style="margin-bottom:8px">Scatta tutte le pagine del documento (es. fronte e retro), poi premi «Fatto»: verranno lette insieme e archiviate come un unico PDF.</div><div id="camLog" style="display:flex;flex-wrap:wrap;gap:10px"></div><input id="camNote" class="ainote" type="text" style="width:100%;margin-top:12px" placeholder="Nota per l'AI (facoltativa)" value="${esc($('#aiNote')?.value || '')}">`,
-        `<button class="btn" id="camCancel" style="margin-right:auto">Annulla</button><button class="btn" id="camMore">📷 Aggiungi pagina</button><button class="btn primary" id="camDone">Fatto</button>`);
-      $('#camCancel').onclick = closeModal; $('#camMore').onclick = shoot;
-      $('#camDone').onclick = async () => {
-        if (!pages.length) return; $('#camDone').disabled = true;
-        let files = pages;
-        if (pages.length > 1) { try { files = [await imagesToPdf(pages, 'Documento da foto (' + pages.length + ' pagine).pdf')]; } catch (e) { alert('Non riesco a unire le foto: ' + e.message); $('#camDone').disabled = false; return; } }
-        const nota = $('#camNote').value.trim(); if ($('#aiNote')) $('#aiNote').value = ''; closeModal(); startExtraction(files, {...ctx, grouped: true, nota});
-      };
-    }
-    $('#camLog').innerHTML = pages.map((f, i) => `<div style="width:110px;text-align:center"><img src="${URL.createObjectURL(f)}" style="width:110px;height:146px;object-fit:cover;border:1px solid var(--border-strong);border-radius:6px"><div class="small">Pagina ${i + 1}</div><div><button class="btn small ghost" data-cu="${i}" ${i ? '' : 'disabled'}>←</button><button class="btn small ghost" data-cx="${i}" title="Elimina">✕</button><button class="btn small ghost" data-cd="${i}" ${i < pages.length - 1 ? '' : 'disabled'}>→</button></div></div>`).join('') || '<div class="small muted">Nessuna pagina.</div>';
-    $$('[data-cu]').forEach(b => b.onclick = () => { const i = +b.dataset.cu; [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]]; draw(); });
-    $$('[data-cd]').forEach(b => b.onclick = () => { const i = +b.dataset.cd; [pages[i + 1], pages[i]] = [pages[i], pages[i + 1]]; draw(); });
-    $$('[data-cx]').forEach(b => b.onclick = () => { pages.splice(+b.dataset.cx, 1); draw(); });
-    $('#camDone').disabled = !pages.length;
-  };
-  shoot();
 }
 /** Nota per l'AI scritta dall'utente (scheda aperta o barra in alto); si svuota dopo l'uso. */
 function takeNote(ctx) {
@@ -1681,7 +1690,11 @@ function takeNote(ctx) {
 }
 async function startExtraction(files, ctx) {
   if (ctx.nota === undefined) ctx = {...ctx, nota: takeNote(ctx)};
-  if (!ctx.grouped) { files = await groupPhotos(files); if (!files.length) return; }
+  if (!ctx.grouped && files.some(isImgFile)) {
+    const r = await photoScreen(files.filter(isImgFile), ctx.nota); if (!r) return;
+    ctx = {...ctx, nota: r.nota};
+    files = [...files.filter(f => !isImgFile(f)), ...r.files];
+  }
   files = await Promise.all(files.map(compressImage));
   for (const file of files) {
     let group = [file], extra = {};
@@ -2705,7 +2718,7 @@ $$('nav.tabs button').forEach(b => b.onclick = () => { state.view = b.dataset.vi
 $('#btnNewDoc').onclick = openNewDocFlow;
 $('#btnNewManual').onclick = openManualNew;
 $('#btnSettings').onclick = openSettings;
-$('#btnCam').onclick = () => openCamFlow(state.openId && $('#drawer') ? {multa: getM(state.openId)} : {});
+
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#modalBg')) closeModal(); else if ($('#drawer')) closeDrawer(); } });
 // trascina un documento ovunque nella pagina per caricarlo
 let dragDepth = 0;
