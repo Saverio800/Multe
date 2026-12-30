@@ -265,7 +265,7 @@ body.welcome-mode .upbox,body.welcome-mode .siderow{display:none!important}
 </head>
 <body>
 <header class="top"><div class="top-in">
-  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.5</span></div>
+  <div class="brand"><span class="logo">€</span>Gestione Multe <span class="tag" id="verTag" title="Versione dell'applicazione">V12.6</span></div>
   <nav class="tabs"><button data-view="multe" class="on">Multe</button><button data-view="sintesi">Sintesi</button></nav>
   <div class="spacer"></div>
   <div class="upbox" id="upBox">
@@ -283,9 +283,10 @@ body.welcome-mode .upbox,body.welcome-mode .siderow{display:none!important}
 <input type="file" id="filePick" multiple accept="application/pdf,image/*,.zip,application/zip,.eml,message/rfc822,.p7m" class="hidden">
 <script>
 'use strict';
-const APP_VERSION = 'V12.5';
+const APP_VERSION = 'V12.6';
 const APP_DATE = '2026-09-30'; // V3
 const CHANGELOG = [
+  ['V12.6', '2026-12-30', 'Rateazioni: la richiesta di rateazione diventa una nota sulle multe dell\'atto (non crea multe); piani e ricevute senza numero d\'atto vengono collegati all\'atto aperto compatibile (ente, importo, codice avviso); la ricevuta di una rata la registra su tutte le multe dell\'atto; riquadro in alto con prossima rata e rate scadute non pagate. Atti cumulativi più sicuri: nessuna multa creata senza data, multe nuove annullate se il salvataggio dei file non riesce, collegamento «citato nelle note» mai verso una multa dello stesso atto.'],
   ['V12.5', '2026-12-25', 'Atti cumulativi (es. ingiunzione su più verbali): tabella «Verbali compresi» con abbinamento e controllo di coerenza, creazione dei verbali mai registrati, evento con la quota e copia del PDF in ogni multa, riquadro in evidenza con la scadenza unica; la ricevuta di pagamento o il piano di rateazione dell\'atto aggiornano tutte le multe collegate. Rateazione (qualsiasi multa): stato «In rateazione», rate previste in corsivo in cronologia, chiusura automatica dopo l\'ultima rata. Atti esteri riconosciuti come tali, senza scadenze italiane. Mai più cartelle «senza data». Pulsanti Mostra/Copia per la chiave API.'],
   ['V12.4.3', '2026-12-22', 'Telefono: le finestre si adattano all\'area visibile del browser (la barra in basso di Chrome non copre più i pulsanti Salta/Conferma); nella scheda di controllo i nomi dei file vanno a tutta larghezza.'],
   ['V12.4.2', '2026-12-13', 'Schermata foto: al posto di «＋» due pulsanti, «📷 Scatta» (apre sempre la fotocamera) e «🖼 Galleria» (anche più foto); versione di nuovo visibile sul telefono.'],
@@ -396,15 +397,17 @@ function analizza(m) {
   // rateazione attiva: finché non arriva un nuovo avviso/atto dopo il piano
   const rat = last('rateazione');
   const ratAttiva = rat && !ev.some(e => ['sollecito', 'ingiunzione', 'ordinanza'].includes(e.tipo) && e.data && rat.data && e.data > rat.data);
-  const rateOf = r => (r?.rate || []).filter(x => x.data).sort((a, b) => a.data < b.data ? -1 : 1);
+  const rateOf = r => (r?.rate || []).filter(x => x.data); // ordine del piano: l'indice è il numero di rata
   if (accolto) { fase = 'accolto'; label = 'Ricorso accolto'; }
   else if (ratAttiva) {
-    const rate = rateOf(rat), lastR = rate[rate.length - 1];
-    if (lastR && lastR.data < T) { fase = 'pagata'; label = 'Rateazione completata'; }
+    const rate = rateOf(rat), lastR = rate[rate.length - 1], paid = paidRates(m, rat);
+    const overdue = rate.map((r, i) => ({r, i})).filter(o => o.r.data < T && !paid.has(o.i));
+    if (lastR && lastR.data < T && !overdue.length) { fase = 'pagata'; label = 'Rateazione completata'; }
     else {
-      fase = 'rateazione'; label = 'In rateazione' + (rate.length ? ` (${rate.length} rate)` : '');
-      const nx = rate.find(r => r.data >= T);
-      if (nx) push(`Prossima rata ${rate.indexOf(nx) + 1}/${rate.length}${nx.importo != null ? ' · ' + eur(nx.importo) : ''}`, nx.data, true);
+      fase = 'rateazione'; label = 'In rateazione' + (rate.length ? ` (${paid.size}/${rate.length} rate pagate)` : '') + (overdue.length ? ` – ${overdue.length} rat${overdue.length > 1 ? 'e scadute' : 'a scaduta'} non pagat${overdue.length > 1 ? 'e' : 'a'}` : '');
+      for (const o of overdue) push(`Rata ${o.i + 1}/${rate.length} scaduta non pagata${o.r.importo != null ? ' · ' + eur(o.r.importo) : ''}`, o.r.data, false);
+      const nxI = rate.findIndex((r, i) => r.data >= T && !paid.has(i));
+      if (nxI >= 0) push(`Prossima rata ${nxI + 1}/${rate.length}${rate[nxI].importo != null ? ' · ' + eur(rate[nxI].importo) : ''}`, rate[nxI].data, true);
     }
   }
   else if (ing && !later(pc, ing)) {
@@ -497,7 +500,7 @@ function analizza(m) {
   (m.anomalie || []).forEach(a => flags.push({lv: 'vicina', t: a, dati: true}));
   const obblighi = chiusa ? [] : sc.filter(s => s.obbligo && s !== prossima);
   const sconto = chiusa || fase === 'da_gestire' && label === 'Ricorso da inviare' ? null : sc.find(s => s.opt === 'sconto' && s.days >= 0);
-  return {fase, label, sc, prossima, chiusa, esito, pagato, flags, ggNot, ggAcq, obblighi, sconto, rat: ratAttiva ? rat : null, rate: ratAttiva ? rateOf(rat) : []};
+  return {fase, label, sc, prossima, chiusa, esito, pagato, flags, ggNot, ggAcq, obblighi, sconto, rat: ratAttiva ? rat : null, rate: ratAttiva ? rateOf(rat) : [], paidR: ratAttiva ? paidRates(m, rat) : new Set()};
 }
 
 /* ============================== stato + persistenza ============================== */
@@ -1057,11 +1060,29 @@ function renderMulte() {
   }
   const attiHTML = Object.values(atti).map(g => `<div class="banner ${g.p && g.p.days <= 15 ? 'warn' : 'info'}" style="display:block;margin-bottom:12px">📑 <b>${g.e.tipo === 'ordinanza' ? 'Ordinanza' : 'Ingiunzione'}${g.e.attoNum ? ' n. ' + esc(g.e.attoNum) : ''}</b> · ${g.e.attoN} verbali · <b class="num">${eur(g.e.attoTot)}</b>${g.p ? ` · pagamento entro <b>${fd(g.p.date)}</b> <span class="muted">(${whenText(g.p.days)})</span>` : ''}
     <div class="small" style="margin-top:4px">${g.ms.map(m => `<a href="#" data-open="${m.id}">${esc(m.nVerbale || mLabel(m))}</a> <span class="muted">(${esc(m.luogo || '')} ${fdShort(m.dataInfrazione)})</span>`).join(' · ')}</div></div>`).join('');
+  // rateazioni in corso: prossima rata e rate scadute non pagate
+  const rats = {};
+  for (const m of aperte) {
+    const a = A(m); if (a.fase !== 'rateazione' || !a.rat) continue;
+    const k = a.rat.attoId || m.id, g = rats[k] = rats[k] || {rat: a.rat, a, ms: []}; g.ms.push(m);
+  }
+  const ratHTML = Object.values(rats).map(g => {
+    const rate = g.a.rate, paid = g.a.paidR, T0 = todayISO();
+    const tot = i => rate[i].tot ?? (g.ms.length > 1 ? null : rate[i].importo);
+    const over = rate.map((r, i) => i).filter(i => rate[i].data < T0 && !paid.has(i));
+    const nx = rate.findIndex((r, i) => r.data >= T0 && !paid.has(i));
+    const dn = nx >= 0 ? diffDays(T0, rate[nx].data) : null;
+    const ing = evSorted(g.ms[0]).filter(e => e.tipo === 'ingiunzione' && e.attoId === g.rat.attoId).pop();
+    return `<div class="banner ${over.length || (dn != null && dn <= 15) ? 'warn' : 'info'}" style="display:block;margin-bottom:12px">💳 <b>Rateazione${g.rat.ratNum ? ' n. ' + esc(g.rat.ratNum) : ''}</b>${ing?.attoNum ? ' · atto n. ' + esc(ing.attoNum) : ''} · ${paid.size}/${rate.length} rate pagate
+      ${nx >= 0 ? ` · prossima <b>rata ${nx + 1}</b>${tot(nx) != null ? ' <b class="num">' + eur(tot(nx)) + '</b>' : ''} entro <b>${fd(rate[nx].data)}</b> <span class="muted">(${whenText(dn)})</span>` : ''}
+      ${over.length ? `<div style="margin-top:4px">⚠️ <b>${over.length} rat${over.length > 1 ? 'e scadute non pagate' : 'a scaduta non pagata'}</b>: ${over.map(i => `${i + 1} (${fd(rate[i].data)})`).join(', ')} — se l'hai pagata carica la ricevuta. Con 2 rate non pagate si decade dalla rateazione.</div>` : ''}
+      <div class="small" style="margin-top:4px">${g.ms.map(m => `<a href="#" data-open="${m.id}">${esc(m.nVerbale || mLabel(m))}</a> <span class="muted">(${esc(m.luogo || '')} ${fdShort(m.dataInfrazione)})</span>`).join(' · ')}</div></div>`;
+  }).join('');
   const qbtn = (lv, label, n) => `<button class="btn small ${state.todoLv === lv ? 'primary' : ''}" data-tlv="${lv}">${lv ? `<span class="dot" style="background:${{scaduta: 'var(--critical)', urgente: 'var(--serious)', vicina: 'var(--warning)', ok: 'var(--muted)', attesa: 'var(--accent)'}[lv]}"></span>` : ''}${label} <span class="num" style="opacity:.75">${n}</span></button>`;
   $('#main').innerHTML = `
   ${fs && fs.kind === 'onedrive' && !state.dbFound ? `<div class="banner warn"><span>⚠︎ Nella cartella <b>/${esc(dev.root)}</b> non c'è il file <code>${DBFILE}</code>: l'archivio parte vuoto. Se i tuoi dati sono altrove scegli la cartella giusta.</span><span class="spacer"></span><button class="btn small" id="bPick">Scegli cartella</button></div>` : ''}
   ${conAvvisi ? `<div class="banner warn"><span>⚠︎ ${conAvvisi === 1 ? '1 multa ha' : conAvvisi + ' multe hanno'} dati da verificare emersi dall'import del file Excel.</span><span class="spacer"></span><button class="btn small" id="bAvv">Mostra</button></div>` : ''}
-  ${attiHTML}
+  ${attiHTML}${ratHTML}
   <div class="card todo">
     <div class="card-h" style="flex-wrap:wrap"><h2>Da fare</h2><span class="sub">pratiche aperte ordinate per urgenza</span><span class="spacer"></span>${!state.todoLv && todo.length > 9 ? `<button class="btn small ghost" id="bTodoAll">${state.todoAll ? 'Mostra meno' : 'Mostra tutte (' + todo.length + ')'}</button>` : ''}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border)">${qbtn('', 'Tutte', todo.length)}${[['scaduta', 'Scadute'], ['urgente', 'Urgenti'], ['vicina', 'Entro 30 gg'], ['attesa', 'In attesa'], ['ok', 'Pianificate']].filter(([lv]) => counts[lv]).map(([lv, l]) => qbtn(lv, l, counts[lv])).join('')}</div>
@@ -1249,7 +1270,7 @@ function refreshDerived(m) {
       <span class="x"><b>${esc(EV[e.tipo]?.l || e.tipo)}</b>${e.importo != null ? ' · <span class="num">' + eur(e.importo) + '</span>' : ''}${e.modalita ? ' <span class="muted">· ' + esc(e.modalita) + '</span>' : ''}${e.destinatario ? ` <span class="muted">· ${e.destinatario === 'organo' ? 'tramite organo accertatore' : 'direttamente al Prefetto'}</span>` : ''}
       ${[e.doc, ...(e.docs || [])].filter(Boolean).map(d => `<div class="small">📎 <a href="#" data-doc="${esc(d)}">${esc(d)}</a></div>`).join('')}${e.note ? `<div class="n">${esc(e.note)}</div>` : ''}</span>
       <span><button class="btn small ghost" data-edit="${e.id}">Modifica</button></span></div>`).join('')}
-    ${a.rate.filter(r => r.data >= todayISO()).map(r => `<div class="tl-item" style="font-style:italic;opacity:.7"><span class="d num">${fdShort(r.data)}</span><span class="x">Rata ${a.rate.indexOf(r) + 1}/${a.rate.length} prevista${r.importo != null ? ' · <span class="num">' + eur(r.importo) + '</span>' : ''} <span class="muted small">(previsione, non confermata)</span></span><span></span></div>`).join('')}`;
+    ${a.rate.map((r, i) => a.paidR.has(i) ? '' : r.data < todayISO() ? `<div class="tl-item" style="font-style:italic"><span class="d num">${fdShort(r.data)}</span><span class="x" style="color:var(--danger,#d64545)">Rata ${i + 1}/${a.rate.length} scaduta – non risulta pagata${r.importo != null ? ' · <span class="num">' + eur(r.importo) + '</span>' : ''} <span class="muted small">(carica la ricevuta se l'hai pagata)</span></span><span></span></div>` : `<div class="tl-item" style="font-style:italic;opacity:.7"><span class="d num">${fdShort(r.data)}</span><span class="x">Rata ${i + 1}/${a.rate.length} prevista${r.importo != null ? ' · <span class="num">' + eur(r.importo) + '</span>' : ''} <span class="muted small">(previsione, non confermata)</span></span><span></span></div>`).join('')}`;
   $$('[data-edit]').forEach(b => b.onclick = () => showEvForm(m, m.eventi.find(e => e.id === b.dataset.edit)));
   $$('#dTl [data-doc]').forEach(a => a.onclick = e => { e.preventDefault(); openDocByName(m, a.dataset.doc); });
   const pend = m.pendenze || [];
@@ -1368,8 +1389,8 @@ function modal(title, bodyHTML, footHTML, cls = '', onClose = null) {
 function closeModal(silent) { const cb = silent ? null : state._mc; state._mc = null; $('#modalBg')?.remove(); if (cb) cb(); }
 
 /* ============================== AI: lettura documenti ============================== */
-const DOC_TIPI = {rateizzazione: 'Provvedimento di rateizzazione', verbale: 'Verbale di accertamento', ordinanza: 'Ordinanza-ingiunzione Prefetto', ingiunzione: 'Ingiunzione di pagamento', cartella: 'Cartella esattoriale', sollecito: 'Avviso / sollecito', ricevuta_pagamento: 'Ricevuta di pagamento', accoglimento: 'Accoglimento ricorso / archiviazione', sentenza: 'Sentenza Giudice di Pace', convocazione_udienza: 'Convocazione udienza', ricorso: 'Ricorso (copia inviata)', ricevuta_invio_pec: 'Ricevuta di invio/consegna PEC', ricevuta_raccomandata: 'Ricevuta di raccomandata', comunicazione_ente: 'Comunicazione dell\'ente (PEC / lettera)', avviso_ricezione: 'Avviso di avvenuta ricezione (SEND/PEC)', avviso_pagamento: 'Avviso di pagamento pagoPA', modulo_conducente: 'Modulo comunicazione dati conducente', altro: 'Altro'};
-const DOC2EV = {rateizzazione: 'rateazione', ordinanza: 'ordinanza', ingiunzione: 'ingiunzione', cartella: 'ingiunzione', sollecito: 'sollecito', ricevuta_pagamento: 'pagamento_verbale', accoglimento: 'accolto', sentenza: 'respinto', convocazione_udienza: 'udienza', ricorso: 'ricorso_prefetto', ricevuta_invio_pec: 'ricorso_prefetto', ricevuta_raccomandata: 'ricorso_prefetto', comunicazione_ente: 'nota', altro: 'nota', verbale: 'nota', avviso_ricezione: 'nota', avviso_pagamento: 'nota', modulo_conducente: 'nota'};
+const DOC_TIPI = {rateizzazione: 'Provvedimento di rateizzazione (piano concesso/confermato)', richiesta_rateazione: 'Richiesta di rateazione (domanda inviata)', verbale: 'Verbale di accertamento', ordinanza: 'Ordinanza-ingiunzione Prefetto', ingiunzione: 'Ingiunzione di pagamento', cartella: 'Cartella esattoriale', sollecito: 'Avviso / sollecito', ricevuta_pagamento: 'Ricevuta di pagamento', accoglimento: 'Accoglimento ricorso / archiviazione', sentenza: 'Sentenza Giudice di Pace', convocazione_udienza: 'Convocazione udienza', ricorso: 'Ricorso (copia inviata)', ricevuta_invio_pec: 'Ricevuta di invio/consegna PEC', ricevuta_raccomandata: 'Ricevuta di raccomandata', comunicazione_ente: 'Comunicazione dell\'ente (PEC / lettera)', avviso_ricezione: 'Avviso di avvenuta ricezione (SEND/PEC)', avviso_pagamento: 'Avviso di pagamento pagoPA', modulo_conducente: 'Modulo comunicazione dati conducente', altro: 'Altro'};
+const DOC2EV = {rateizzazione: 'rateazione', richiesta_rateazione: 'nota', ordinanza: 'ordinanza', ingiunzione: 'ingiunzione', cartella: 'ingiunzione', sollecito: 'sollecito', ricevuta_pagamento: 'pagamento_verbale', accoglimento: 'accolto', sentenza: 'respinto', convocazione_udienza: 'udienza', ricorso: 'ricorso_prefetto', ricevuta_invio_pec: 'ricorso_prefetto', ricevuta_raccomandata: 'ricorso_prefetto', comunicazione_ente: 'nota', altro: 'nota', verbale: 'nota', avviso_ricezione: 'nota', avviso_pagamento: 'nota', modulo_conducente: 'nota'};
 const EXTRACT_TOOL = {
   name: 'registra_documento',
   description: 'Registra i dati estratti da un documento relativo a una multa stradale.',
@@ -1389,7 +1410,11 @@ const EXTRACT_TOOL = {
       importo_versato: {type: 'number', description: 'Importo già versato secondo l\'atto, se indicato'}, importo_dovuto: {type: 'number', description: 'Importo dovuto per questo verbale secondo l\'atto, maggiorazioni comprese se attribuite al singolo verbale'}},
       required: ['numero']}},
     termine_pagamento_giorni: {type: 'integer', description: 'Per ingiunzioni/cartelle/ordinanze: giorni dalla notifica entro cui pagare, come indicato nell\'atto (es. 30, 60).'},
-    rate: {type: 'array', description: 'Solo per provvedimenti di rateizzazione: elenco delle rate con scadenza e importo.', items: {type: 'object', properties: {data: {type: 'string', description: 'YYYY-MM-DD'}, importo: {type: 'number'}}, required: ['data']}},
+    rate: {type: 'array', description: 'Solo per provvedimenti di rateizzazione: elenco delle rate con scadenza, importo e codice avviso pagoPA se presente.', items: {type: 'object', properties: {data: {type: 'string', description: 'YYYY-MM-DD'}, importo: {type: 'number'}, avviso: {type: 'string', description: 'Codice avviso pagoPA della rata (18 cifre), se presente'}}, required: ['data']}},
+    atti_rateizzati: {type: 'array', items: {type: 'string'}, description: 'Per richieste o provvedimenti di rateazione: numeri degli atti (ingiunzioni, cartelle, comunicazioni) compresi nella rateazione, se indicati.'},
+    numero_rateazione: {type: 'string', description: 'Per rateazioni: numero proprio della rateazione/piano (es. "Rateazione n. …" o "N. doc."), se indicato.'},
+    codice_avviso: {type: 'string', description: 'Per ricevute di pagamento pagoPA: codice avviso (18 cifre) o IUV pagato, se indicato.'},
+    rata_numero: {type: 'integer', description: 'Per ricevute di pagamento di una rata: numero della rata pagata, se indicato.'},
     estero: {type: 'boolean', description: 'True se l\'atto è emesso da un\'autorità straniera (non italiana).'},
     paese: {type: 'string', description: 'Paese dell\'autorità, se estera.'},
     numero_atto: {type: 'string', description: 'Numero proprio di questo documento se diverso dal verbale (ordinanza, ingiunzione, cartella).'},
@@ -1437,8 +1462,10 @@ Valuta inoltre con spirito critico i possibili vizi del verbale (campo possibili
 Se il documento è la prova dell'invio di un ricorso (ricevuta PEC di accettazione o di avvenuta consegna, ricevuta di raccomandata, cartolina di ritorno), usa tipo ricevuta_invio_pec o ricevuta_raccomandata e compila invio_data, invio_modalita, invio_destinatario e invio_codice; se nel messaggio o negli allegati compare il numero del verbale contestato, mettilo in numero_verbale.
 Se è un messaggio dell'ente (PEC o lettera) senza un atto allegato, ad es. un riscontro, una richiesta di integrazione o un avviso di archiviazione, usa tipo comunicazione_ente (o accoglimento se dichiara l'archiviazione) e nella sintesi indica chiaramente cosa viene chiesto e entro quando.
 ATTI CUMULATIVI: se l'atto (es. ingiunzione di pagamento, cartella) riguarda PIÙ verbali elencati in una tabella, compila verbali_compresi con un elemento per verbale (numero, data infrazione, targa, infrazione, data di notifica, importi e importo dovuto per quel verbale, maggiorazioni comprese se il dettaglio le attribuisce); numero_atto = numero dell'ingiunzione/cartella; importo_documento = totale da pagare; termine_pagamento_giorni = giorni concessi per pagare; in questo caso lascia vuoti numero_verbale e data_infrazione.
-RATEIZZAZIONE: se il documento concede una rateizzazione, usa tipo rateizzazione, compila rate (scadenza e importo di ogni rata), numero_atto = numero dell'atto rateizzato (ingiunzione, cartella) e importo_documento = totale rateizzato.
+RICHIESTA DI RATEAZIONE: se il documento è solo la domanda o la ricevuta della domanda di rateazione (non ancora concessa), usa tipo richiesta_rateazione e NON compilare verbali_compresi; metti gli atti elencati in atti_rateizzati.
+RATEIZZAZIONE: se il documento concede o conferma una rateizzazione (piano di ammortamento, accoglimento, conferma del piano), usa tipo rateizzazione, NON compilare verbali_compresi, metti gli atti rateizzati in atti_rateizzati e il numero della rateazione in numero_rateazione; compila rate (scadenza e importo di ogni rata), numero_atto = numero dell'atto rateizzato (ingiunzione, cartella) e importo_documento = totale rateizzato.
 ATTI ESTERI: se l'atto è emesso da un'autorità straniera (es. Préfecture o Ministère public svizzero, DGT spagnola, ANTAI francese), compila estero=true e paese; non classificarlo come ordinanza, ingiunzione o cartella (sono atti italiani): usa verbale se è la multa originaria, sollecito per richieste di pagamento successive, comunicazione_ente negli altri casi; nella sintesi indica importi (con valuta) e termini previsti dall'atto. Non proporre vizi basati sul Codice della Strada italiano.
+Per ricevute di pagamento pagoPA compila codice_avviso e, se si tratta di una rata, rata_numero.
 Se tra i documenti c'è una ricevuta di pagamento, compila sempre pagamento_importo, pagamento_data e pagamento_modalita, anche quando il documento principale è il verbale.
 Regole: date in formato YYYY-MM-DD; importi in euro come numero; non inventare nulla, lascia vuoti i campi assenti; il numero di verbale va trascritto esattamente. Se il documento è una comunicazione PEC con allegato il verbale, considera il verbale. Per il tipo di infrazione usa la categoria più vicina.`;
 function fileToB64(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(file); }); }
@@ -1801,7 +1828,8 @@ function extractOne(files, ctx) {
     }
     else err = {message: 'Nessuna chiave API impostata: compila i campi a mano (puoi aggiungerla in Impostazioni).', code: 'NOKEY'};
     if (cancelled) return;
-    if (!err && (x.verbali_compresi || []).length >= 2) return showReviewAtto(files, x, ctx, resolve);
+    const isRatDoc = ['rateizzazione', 'richiesta_rateazione', 'ricevuta_pagamento'].includes(x.tipo_documento);
+    if (!err && !isRatDoc && (x.verbali_compresi || []).length >= 2) return showReviewAtto(files, x, ctx, resolve);
     const g = !err ? findAtto(x) : null;
     if (g) return showReviewAttoAzione(files, x, ctx, resolve, g);
     showReview(files, x, err, ctx, resolve);
@@ -1825,6 +1853,7 @@ function attoMatch(v, luogo, used) {
 function showReviewAtto(files, x, ctx, resolve) {
   const used = new Set();
   const rows = x.verbali_compresi.map(v => { const r = {v, ...attoMatch(v, x.luogo_comune, used)}; if (r.m) used.add(r.m.id); return r; });
+  rows.forEach(r => { if (r.cit && used.has(r.cit.id)) r.cit = null; });
   const attoId = uid('a'), attoNum = x.numero_atto || '';
   const dn0 = ctx.pecDate || x.data_notifica || x.data_documento || todayISO();
   const gg0 = x.termine_pagamento_giorni || 30;
@@ -1846,7 +1875,7 @@ function showReviewAtto(files, x, ctx, resolve) {
       ${rows.map((r, i) => `<div style="padding:8px 0;border-bottom:1px solid var(--border)">
         <div class="small"><b class="num">${esc(r.v.numero)}</b> · ${fd(r.v.data_infrazione)}${r.v.targa ? ' · ' + esc(r.v.targa) : ''} · ${esc(r.v.infrazione || r.v.tipo_infrazione || '')}</div>
         <div class="small muted">Notificato il ${fd(r.v.data_notifica)} · dovuto <b class="num">${eur(r.v.importo_dovuto)}</b>${r.v.importo_versato ? ' · versato secondo l\'atto ' + eur(r.v.importo_versato) : ''}</div>
-        <select class="inp" data-at="${i}" style="width:100%;margin-top:6px">${opts(r.m ? r.m.id : '__new')}</select>
+        <select class="inp" data-at="${i}" style="width:100%;margin-top:6px">${opts(r.m ? r.m.id : r.v.data_infrazione ? '__new' : '__skip')}</select>
         <div class="small" data-ats="${i}" style="margin-top:4px"></div></div>`).join('')}
     </div></div>
     <div class="sec"><h4>File</h4><div class="in">
@@ -1857,7 +1886,8 @@ function showReviewAtto(files, x, ctx, resolve) {
   modal('Atto cumulativo – controlla i verbali', body, `<span class="small muted" style="margin-right:auto">Dati letti dall'AI</span><button class="btn" id="atSkip">Salta</button><button class="btn primary" id="atOk">Conferma</button>`, '', () => resolve('stop'));
   const st = i => {
     const r = rows[i], sel = $(`[data-at="${i}"]`).value, out = [];
-    if (sel === '__skip') out.push('<span class="muted">Ignorato: non verrà registrato.</span>');
+    if (sel === '__skip') out.push('<span class="muted">Ignorato: non verrà registrato.</span>' + (r.v.data_infrazione ? '' : ' <span class="muted">(manca la data dell\'infrazione)</span>'));
+    else if (sel === '__new' && !r.v.data_infrazione) out.push('⚠️ Manca la data dell\'infrazione: non posso creare la multa. Abbinala a una multa esistente oppure ignora la riga.');
     else if (sel === '__new') out.push(`❌ Non presente nella dashboard: verrà creata una nuova multa con i dati dell'atto${r.cit ? ` · è citato nelle note di <b>${esc(mLabel(r.cit))}</b>${r.cit.tipo ? ' (' + esc(r.cit.tipo) + ')' : ''}: verrà collegata` : ''}.`);
     else {
       const m = getM(sel), a = A(m);
@@ -1876,6 +1906,8 @@ function showReviewAtto(files, x, ctx, resolve) {
   const savedCache = {};
   $('#atOk').onclick = async () => {
     const btn = $('#atOk'); btn.disabled = true;
+    const noDate = rows.findIndex((r, i) => $(`[data-at="${i}"]`).value === '__new' && !r.v.data_infrazione);
+    if (noDate >= 0) { alert(`Il verbale ${rows[noDate].v.numero} non ha la data dell'infrazione: abbinalo a una multa esistente o scegli «Ignora».`); btn.disabled = false; return; }
     const dn = $('#atData').value || todayISO(), gg = parseInt($('#atGg').value) || 30, totV = $('#atTot').value, tot = totV === '' ? null : Math.round(parseFloat(totV) * 100) / 100;
     try {
       const targets = [];
@@ -1918,40 +1950,94 @@ function showReviewAtto(files, x, ctx, resolve) {
         save(m);
       }
       resolve('ok'); closeModal(); toast(`Atto registrato su ${targets.length} multe`); render();
-    } catch (e) { btn.disabled = false; alert(e.upload ? e.message : 'Errore: ' + e.message); }
+    } catch (e) {
+      // le multe nuove per cui nessun file è stato salvato vengono annullate: niente dati a metà
+      for (const r of rows) if (r.created && !Object.keys(savedCache).some(k => k.startsWith(r.created.id + '|'))) {
+        state.db.multe = state.db.multe.filter(z => z !== r.created);
+        if (r.cit && r.cit.collegataA === r.created.id) { r.cit.collegataA = ''; save(r.cit); }
+        r.created = null;
+      }
+      btn.disabled = false; alert(e.upload ? e.message : 'Errore: ' + e.message);
+    }
   };
 }
-/** Atto cumulativo già registrato a cui si riferisce una ricevuta di pagamento o un piano di rateazione. */
+/** Indici delle rate già pagate di un piano: dai pagamenti registrati dopo il piano (con numero di rata, oppure in ordine). */
+function paidRates(m, rat) {
+  const s = new Set(); let k = 0;
+  const pays = evSorted(m).filter(e => EV[e.tipo]?.pay && e.data && rat.data && e.data >= rat.data);
+  for (const e of pays) { if (e.rata != null) s.add(e.rata); else { while (s.has(k)) k++; s.add(k); } }
+  return s;
+}
+/** Atto cumulativo (già registrato) a cui si riferisce una richiesta/piano di rateazione o una ricevuta: per numero, per codice avviso, altrimenti per ente e importo compatibili. */
 function findAtto(x) {
-  if (!(x.tipo_documento === 'ricevuta_pagamento' || x.tipo_documento === 'rateizzazione' || x.pagamento_importo != null)) return null;
-  const nums = [x.numero_atto, x.numero_verbale, ...(x.numeri_collegati || [])].map(coreNum).filter(n => n.length >= 6);
-  if (!nums.length) return null;
-  const items = [];
-  for (const m of state.db.multe) for (const e of m.eventi || []) if (e.attoId && e.attoN > 1 && nums.some(n => { const a = coreNum(e.attoNum); return a && (a === n || (n.length >= 10 && a.includes(n)) || (a.length >= 10 && n.includes(a))); })) items.push({m, e});
-  if (!items.length) return null;
-  const e0 = items[0].e;
-  return {attoId: e0.attoId, attoNum: e0.attoNum, attoTot: e0.attoTot, items: items.filter(it => it.e.attoId === e0.attoId)};
+  const isRich = x.tipo_documento === 'richiesta_rateazione', isRate = x.tipo_documento === 'rateizzazione', isPay = x.tipo_documento === 'ricevuta_pagamento' || x.pagamento_importo != null;
+  if (!isRich && !isRate && !isPay) return null;
+  const groups = {};
+  for (const m of state.db.multe) for (const e of m.eventi || []) {
+    if (!e.attoId || !(e.attoN > 1 || e.tipo === 'rateazione')) continue;
+    const g = groups[e.attoId] = groups[e.attoId] || {attoId: e.attoId, attoNum: '', attoTot: null, ente: '', items: [], rats: {}, rat: null};
+    if (['ingiunzione', 'ordinanza'].includes(e.tipo) && e.attoN > 1) { g.items.push({m, e}); g.attoNum = e.attoNum; g.attoTot = e.attoTot; g.ente = g.ente || m.ente || m.luogo; }
+    if (e.tipo === 'rateazione') { g.rats[m.id] = e; g.rat = g.rat || e; }
+  }
+  const G = Object.values(groups).filter(g => g.items.length);
+  const eqn = (a, n) => a && n && (a === n || (n.length >= 10 && a.includes(n)) || (a.length >= 10 && n.includes(a)));
+  const nums = [x.numero_atto, x.numero_verbale, x.numero_rateazione, x.codice_avviso, ...(x.numeri_collegati || []), ...(x.atti_rateizzati || [])].map(coreNum).filter(n => n.length >= 6);
+  let g = G.find(g => nums.some(n => eqn(coreNum(g.attoNum), n) || (g.rat && (eqn(coreNum(g.rat.ratNum), n) || (g.rat.rate || []).some(r => eqn(coreNum(r.avviso), n))))));
+  if (!g) {
+    const imp = isPay ? x.pagamento_importo : x.importo_documento, ente = norm(x.ente || x.luogo_comune || '');
+    const cand = G.filter(g => {
+      if (!g.items.some(it => !A(it.m).chiusa)) return false;
+      const zs = [g.ente, ...g.items.map(i => i.m.luogo)].filter(Boolean).map(norm);
+      if (ente && !zs.some(z => ente.includes(z) || z.includes(ente))) return false;
+      if (imp == null) return isRich || isRate;
+      const nearTot = g.attoTot && Math.abs(imp - g.attoTot) / g.attoTot <= 0.05;
+      const isRata = g.rat && (g.rat.rate || []).some(r => r.tot != null && Math.abs(r.tot - imp) < 0.02);
+      return nearTot || isRata;
+    });
+    if (cand.length === 1) g = {...cand[0], guessed: true};
+  }
+  if (!g) return null;
+  if (isPay && g.rat) {
+    const rates = g.rat.rate || [], imp = x.pagamento_importo;
+    let idx = x.rata_numero ? x.rata_numero - 1 : (x.codice_avviso ? rates.findIndex(r => eqn(coreNum(r.avviso), coreNum(x.codice_avviso))) : -1);
+    if (idx < 0 && imp != null && !(g.attoTot && Math.abs(imp - g.attoTot) / g.attoTot <= 0.05 && !rates.some(r => r.tot != null && Math.abs(r.tot - imp) < 0.02))) {
+      const paid = paidRates(g.items[0].m, g.rats[g.items[0].m.id] || g.rat);
+      idx = rates.findIndex((r, i) => !paid.has(i) && r.tot != null && Math.abs(r.tot - imp) < 0.02);
+    }
+    if (idx >= 0 && idx < rates.length) g.rata = idx;
+  }
+  return g;
 }
 function showReviewAttoAzione(files, x, ctx, resolve, g) {
-  const isRate = x.tipo_documento === 'rateizzazione';
-  const imp0 = isRate ? (x.importo_documento ?? g.attoTot) : (x.pagamento_importo ?? x.importo_documento ?? g.attoTot);
-  const d0 = isRate ? (x.data_documento || todayISO()) : (x.pagamento_data || x.data_documento || todayISO());
+  const kind = x.tipo_documento === 'richiesta_rateazione' ? 'rich' : x.tipo_documento === 'rateizzazione' ? 'rate' : g.rata != null ? 'rata' : 'pay';
+  const rates0 = g.rat?.rate || [];
+  const T = {rich: 'Richiesta di rateazione', rate: 'Piano di rateazione', rata: `Pagamento della rata ${(g.rata ?? 0) + 1}/${rates0.length}`, pay: 'Pagamento'}[kind];
+  const imp0 = kind === 'rate' || kind === 'rich' ? (x.importo_documento ?? g.attoTot) : (x.pagamento_importo ?? x.importo_documento ?? (kind === 'rata' ? rates0[g.rata]?.tot : g.attoTot));
+  const d0 = kind === 'rata' || kind === 'pay' ? (x.pagamento_data || x.data_documento || todayISO()) : (x.data_documento || todayISO());
   const ok = state.dirStatus === 'ok';
+  const planRates = kind === 'rate' ? ((x.rate || []).length ? x.rate : rates0.map(r => ({data: r.data, importo: r.tot ?? null, avviso: r.avviso}))) : [];
   const body = `
-    <div class="banner info" style="display:block"><b>${isRate ? 'Rateizzazione' : 'Pagamento'} dell'atto n. ${esc(g.attoNum)}</b> → ${g.items.length} multe collegate${g.attoTot ? ' · totale atto ' + eur(g.attoTot) : ''}<div class="small" style="margin-top:4px">${esc(x.sintesi || '')}</div></div>
+    <div class="banner info" style="display:block"><b>${T} dell'atto${g.attoNum ? ' n. ' + esc(g.attoNum) : ''}</b> → ${g.items.length} multe collegate${g.attoTot ? ' · totale atto ' + eur(g.attoTot) : ''}<div class="small" style="margin-top:4px">${esc(x.sintesi || '')}</div></div>
+    ${g.guessed ? `<div class="banner warn small">Il documento non riporta il numero dell'atto: l'ho collegato all'unico atto aperto compatibile per ente e importo. Verifica che sia quello giusto, altrimenti premi Salta.</div>` : ''}
+    ${kind === 'rate' && g.rat ? `<div class="banner info small">Il piano risulta già registrato: verranno aggiornati i dati (numero rateazione, codici avviso) e allegato il documento, senza duplicare le rate.</div>` : ''}
     ${ctx.nota ? `<div class="banner info small">📝 La tua nota per l'AI: <b>${esc(ctx.nota)}</b></div>` : ''}
-    <div class="sec"><h4>${isRate ? 'Piano' : 'Pagamento'}</h4><div class="in"><div class="grid2">
-      <div class="fld"><label>${isRate ? 'Data del provvedimento' : 'Data pagamento'}</label><input type="date" id="aaData" value="${esc(d0)}"></div>
-      <div class="fld"><label>${isRate ? 'Totale rateizzato €' : 'Importo pagato €'}</label><input type="number" step="0.01" id="aaImp" value="${imp0 ?? ''}"></div>
-      ${isRate ? '' : `<div class="fld"><label>Modalità</label><input id="aaMod" list="dlModPag" value="${esc(x.pagamento_modalita || '')}"></div>`}
+    <div class="sec"><h4>${T}</h4><div class="in"><div class="grid2">
+      <div class="fld"><label>${kind === 'rata' || kind === 'pay' ? 'Data pagamento' : 'Data del documento'}</label><input type="date" id="aaData" value="${esc(d0)}"></div>
+      <div class="fld"><label>${kind === 'rata' || kind === 'pay' ? 'Importo pagato €' : 'Totale €'}</label><input type="number" step="0.01" id="aaImp" value="${imp0 ?? ''}"></div>
+      ${kind === 'rata' || kind === 'pay' ? `<div class="fld"><label>Modalità</label><input id="aaMod" list="dlModPag" value="${esc(x.pagamento_modalita || '')}"></div>` : ''}
       <div class="fld full" id="aaCheck"></div>
     </div>
-    ${isRate ? `<div class="small" style="margin-top:8px">${(x.rate || []).length ? (x.rate || []).map((r, i) => `Rata ${i + 1}: <b>${fd(r.data)}</b>${r.importo != null ? ' · ' + eur(r.importo) : ''}`).join('<br>') : '<span class="muted">Rate non lette dal documento: la pratica resterà «In rateazione» senza scadenze.</span>'}</div>` : ''}
+    ${kind === 'rate' ? `<div class="small" style="margin-top:8px">${planRates.length ? planRates.map((r, i) => `Rata ${i + 1}: <b>${fd(r.data)}</b>${r.importo != null ? ' · ' + eur(r.importo) : ''}`).join('<br>') : '<span class="muted">Rate non lette dal documento: la pratica resterà «In rateazione» senza scadenze.</span>'}</div>` : ''}
     </div></div>
-    <div class="sec"><h4>Multe aggiornate</h4><div class="in">${g.items.map(it => `<div class="small" style="padding:4px 0">${esc(mLabel(it.m))} · ${esc(it.m.nVerbale || '')} · quota ${eur(it.e.importo)}</div>`).join('')}
-      <div class="small muted" style="margin-top:6px">${isRate ? 'Ogni multa passa allo stato «In rateazione» con la sua quota delle rate; si chiude da sola dopo l\'ultima rata.' : 'In ogni multa viene registrato il pagamento della sua quota e la pratica si chiude.'}${ok ? ' Una copia del documento viene salvata nella cartella di ogni multa.' : ''}</div></div></div>`;
-  modal(isRate ? 'Rateizzazione di un atto cumulativo' : 'Pagamento di un atto cumulativo', body, `<button class="btn" id="aaSkip">Salta</button><button class="btn primary" id="aaOk">Conferma</button>`, '', () => resolve('stop'));
-  const chk = () => { const v = parseFloat($('#aaImp').value); $('#aaCheck').innerHTML = !isRate && g.attoTot && !isNaN(v) && Math.abs(v - g.attoTot) > 0.5 ? `<div class="banner warn small">L'importo (${eur(v)}) è diverso dal totale dell'atto (${eur(g.attoTot)}): ${v > g.attoTot ? 'probabilmente pagato dopo il termine, con interessi' : 'pagamento parziale?'} Le quote vengono ripartite in proporzione.</div>` : ''; };
+    <div class="sec"><h4>Multe aggiornate</h4><div class="in">${g.items.map(it => { const rq = kind === 'rata' ? g.rats[it.m.id]?.rate?.[g.rata]?.importo : null; return `<div class="small" style="padding:4px 0">${esc(mLabel(it.m))} · ${esc(it.m.nVerbale || '')} · ${kind === 'rata' ? 'quota rata ' + eur(rq) : 'quota ' + eur(it.e.importo)}</div>`; }).join('')}
+      <div class="small muted" style="margin-top:6px">${{rich: 'In ogni multa viene aggiunta una nota con la richiesta; le scadenze restano quelle dell\'atto finché il piano non è concesso.', rate: 'Ogni multa passa allo stato «In rateazione» con la sua quota delle rate; si chiude da sola dopo l\'ultima rata se le rate risultano pagate.', rata: 'In ogni multa viene registrato il pagamento della sua quota di questa rata.', pay: 'In ogni multa viene registrato il pagamento della sua quota e la pratica si chiude.'}[kind]}${ok ? ' Una copia del documento viene salvata nella cartella di ogni multa.' : ''}</div></div></div>`;
+  modal(T + (g.items.length > 1 ? ' – atto cumulativo' : ''), body, `<button class="btn" id="aaSkip">Salta</button><button class="btn primary" id="aaOk">Conferma</button>`, '', () => resolve('stop'));
+  const chk = () => {
+    const v = parseFloat($('#aaImp').value); let w = '';
+    if (kind === 'pay' && g.attoTot && !isNaN(v) && Math.abs(v - g.attoTot) > 0.5) w = `L'importo (${eur(v)}) è diverso dal totale dell'atto (${eur(g.attoTot)}): ${v > g.attoTot ? 'probabilmente pagato dopo il termine, con interessi' : 'pagamento parziale?'} Le quote vengono ripartite in proporzione.`;
+    if (kind === 'rata' && rates0[g.rata]?.tot != null && !isNaN(v) && Math.abs(v - rates0[g.rata].tot) > 0.02) w = `L'importo (${eur(v)}) è diverso dalla rata prevista (${eur(rates0[g.rata].tot)}).`;
+    $('#aaCheck').innerHTML = w ? `<div class="banner warn small">${w}</div>` : '';
+  };
   $('#aaImp').oninput = chk; chk();
   $('#aaSkip').onclick = () => { resolve('skip'); closeModal(); };
   const saved = {};
@@ -1959,21 +2045,35 @@ function showReviewAttoAzione(files, x, ctx, resolve, g) {
     const btn = $('#aaOk'); btn.disabled = true;
     try {
       const d = $('#aaData').value || todayISO(), impV = parseFloat($('#aaImp').value), imp = isNaN(impV) ? null : impV;
-      const totQ = sum(g.items.map(it => it.e.importo)) || g.attoTot || 0;
-      const r2 = n => Math.round(n * 100) / 100;
+      const totQ = sum(g.items.map(it => it.e.importo)) || g.attoTot || 0, r2 = n => Math.round(n * 100) / 100;
+      const pref = {rich: 'Richiesta rateazione ', rate: 'Piano rateazione ', rata: `Ricevuta rata ${(g.rata ?? 0) + 1} `, pay: 'Ricevuta pagamento '}[kind];
+      const ref = safeSeg(x.numero_rateazione || x.numero_atto || g.attoNum || '');
       for (const it of g.items) {
         const m = it.m, share = totQ ? (it.e.importo || 0) / totQ : 1 / g.items.length;
-        if (ok && !saved[m.id]) { saved[m.id] = []; for (const f of files) saved[m.id].push(await saveFileToMulta(m, f, (isRate ? 'Rateizzazione ' : 'Ricevuta pagamento ') + safeSeg(g.attoNum || '') + (f.name.match(/\.[^.]+$/) || [''])[0])); }
-        if (m.eventi.some(e => e.attoId === g.attoId && e.tipo === (isRate ? 'rateazione' : 'pagamento_cartella') && e.data === d)) continue;
-        const e = {id: uid('e'), tipo: isRate ? 'rateazione' : 'pagamento_cartella', data: d, importo: imp != null ? r2(imp * share) : null, attoId: g.attoId,
-          note: `${isRate ? 'Rateizzazione' : 'Pagamento'} dell'atto n. ${g.attoNum}${imp != null ? ' (totale ' + eur(imp) + ')' : ''}: quota di questo verbale.${ctx.nota ? '\nNota al caricamento: ' + ctx.nota : ''}`};
-        if (!isRate && $('#aaMod').value.trim()) e.modalita = $('#aaMod').value.trim();
-        if (isRate) e.rate = (x.rate || []).map(r => ({data: r.data, importo: r.importo != null ? r2(r.importo * share) : null}));
-        if (saved[m.id]?.[0]) e.doc = saved[m.id][0];
-        m.eventi.push(e); m.pendenze = (m.pendenze || []).filter(p => p !== 'Ricevuta pagamento');
+        if (ok && !saved[m.id]) { saved[m.id] = []; for (const f of files) saved[m.id].push(await saveFileToMulta(m, f, pref + ref + (f.name.match(/\.[^.]+$/) || [''])[0])); }
+        const docs = saved[m.id] || [];
+        const nota = ctx.nota ? '\nNota al caricamento: ' + ctx.nota : '';
+        if (kind === 'rate' && g.rats[m.id]) {
+          const re = g.rats[m.id];
+          if (x.numero_rateazione) re.ratNum = x.numero_rateazione;
+          (x.rate || []).forEach((r, i) => { if (re.rate?.[i]) { if (r.avviso) re.rate[i].avviso = r.avviso; if (re.rate[i].tot == null && r.importo != null) re.rate[i].tot = r.importo; } });
+          re.docs = [...(re.docs || []), ...docs].filter((v, i, a) => v !== re.doc && a.indexOf(v) === i);
+          re.note = (re.note || '') + `\nAggiornato il ${fd(d)}${x.numero_rateazione ? ' (rateazione n. ' + x.numero_rateazione + ')' : ''}.${nota}`;
+        } else if (!m.eventi.some(e => e.attoId === g.attoId && e._k === kind + d + (g.rata ?? ''))) {
+          const e = {id: uid('e'), data: d, attoId: g.attoId, _k: kind + d + (g.rata ?? '')};
+          if (kind === 'rich') Object.assign(e, {tipo: 'nota', note: `Richiesta di rateazione${x.numero_atto ? ' n. ' + x.numero_atto : ''} inviata${imp != null ? ' (totale ' + eur(imp) + ')' : ''}. ${x.sintesi || ''}${nota}`});
+          if (kind === 'rate') Object.assign(e, {tipo: 'rateazione', importo: imp != null ? r2(imp * share) : null, ratNum: x.numero_rateazione || '', rate: planRates.map(r => ({data: r.data, importo: r.importo != null ? r2(r.importo * share) : null, tot: r.importo ?? null, avviso: r.avviso || ''})),
+            note: `Piano di rateazione dell'atto n. ${g.attoNum}${imp != null ? ' (totale ' + eur(imp) + ')' : ''}: importi = quota di questo verbale.${nota}`});
+          if (kind === 'rata') Object.assign(e, {tipo: 'pagamento_cartella', rata: g.rata, importo: g.rats[m.id]?.rate?.[g.rata]?.importo ?? (imp != null ? r2(imp * share) : null), note: `Pagamento rata ${g.rata + 1}/${rates0.length} della rateazione dell'atto n. ${g.attoNum}${imp != null ? ' (rata ' + eur(imp) + ')' : ''}: quota di questo verbale.${nota}`});
+          if (kind === 'pay') Object.assign(e, {tipo: 'pagamento_cartella', importo: imp != null ? r2(imp * share) : null, note: `Pagamento dell'atto n. ${g.attoNum}${imp != null ? ' (totale ' + eur(imp) + ')' : ''}: quota di questo verbale.${nota}`});
+          if ((kind === 'rata' || kind === 'pay') && $('#aaMod').value.trim()) e.modalita = $('#aaMod').value.trim();
+          if (docs[0]) e.doc = docs[0]; if (docs.length > 1) e.docs = docs.slice(1);
+          m.eventi.push(e);
+          if (kind === 'pay') m.pendenze = (m.pendenze || []).filter(p => p !== 'Ricevuta pagamento');
+        }
         save(m);
       }
-      resolve('ok'); closeModal(); toast(`${isRate ? 'Rateizzazione' : 'Pagamento'} registrato su ${g.items.length} multe`); render();
+      resolve('ok'); closeModal(); toast(`${T} registrato su ${g.items.length} multe`); render();
     } catch (e) { btn.disabled = false; alert('Errore: ' + e.message); }
   };
 }
